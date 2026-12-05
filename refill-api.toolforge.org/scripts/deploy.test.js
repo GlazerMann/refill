@@ -4,9 +4,10 @@ const assert = require( 'node:assert/strict' );
 const fs = require( 'node:fs' );
 const os = require( 'node:os' );
 const path = require( 'node:path' );
-const { spawnSync } = require( 'node:child_process' );
+const { spawn, spawnSync } = require( 'node:child_process' );
+const { Readable } = require( 'node:stream' );
 const { test } = require( 'node:test' );
-const { buildPythonDependencies, createArchive, deploymentCommand } = require( './deploy.js' );
+const { buildPythonDependencies, createArchive, deploymentCommand, loadCredentials, preparePythonDependencies, publicApiReadinessCommand, remote, runBackendSeleniumTests, toolforgeDeploymentCommand } = require( './deploy.js' );
 
 function run( command, args, options = {} ) {
 	const result = spawnSync( command, args, { encoding: 'utf8', ...options } );
@@ -19,6 +20,171 @@ function write( root, name, content ) {
 	fs.mkdirSync( path.dirname( file ), { recursive: true } );
 	fs.writeFileSync( file, content );
 }
+
+test( 'runs the backend Selenium spec and only displays individual results', async () => {
+	const output = [];
+	let options;
+	const code = await runBackendSeleniumTests( ( command, args, spawnOptions ) => {
+		assert.equal( command, process.execPath );
+		assert.deepEqual( args.slice( 1, 5 ), [ 'run', 'wdio.conf.js', '--spec', 'tests/selenium/specs/backend_api.js' ] );
+		options = spawnOptions;
+		return spawn( process.execPath, [ '-e', [
+			'console.log("runner noise");',
+			'console.error("more noise");',
+			'process.stdout.write("[0-0] REFILL_DEPLOY_TEST_RESULT {\\"title\\":\\"host A test\\",\\"status\\":\\"PASS\\"}\\n");',
+			'process.stdout.write("[0-0] REFILL_DEPLOY_TEST_RESULT {\\"title\\":\\"host B test\\",\\"status\\":\\"PASS\\"}\\n");'
+		].join( '' ) ], { stdio: [ 'ignore', 'pipe', 'pipe' ] } );
+	}, ( line ) => output.push( line ) );
+	assert.equal( options.env.REFILL_DEPLOY_TEST_RESULTS, '1' );
+	assert.equal( path.basename( options.cwd ), 'refill.toolforge.org' );
+	assert.equal( code, 0 );
+	assert.deepEqual( output, [ 'PASS: host A test', 'PASS: host B test' ] );
+} );
+
+test( 'keeps all test results and returns a failure exit code without stopping the runner', async () => {
+	const output = [];
+	const code = await runBackendSeleniumTests( () => spawn( process.execPath, [ '-e', [
+		'console.log(\'REFILL_DEPLOY_TEST_RESULT {"title":"first","status":"FAIL"}\');',
+		'console.log(\'REFILL_DEPLOY_TEST_RESULT {"title":"second","status":"PASS"}\');',
+		'process.exitCode = 1;'
+	].join( '' ) ], { stdio: [ 'ignore', 'pipe', 'pipe' ] } ), ( line ) => output.push( line ) );
+	assert.equal( code, 1 );
+	assert.deepEqual( output, [ 'FAIL: first', 'PASS: second' ] );
+} );
+
+test( 'rejects missing or malformed Selenium results', async () => {
+	for ( const output of [ 'runner failed', 'REFILL_DEPLOY_TEST_RESULT null' ] ) {
+		await assert.rejects( runBackendSeleniumTests( () => spawn( process.execPath, [
+			'-e', `console.log(${ JSON.stringify( output ) })`
+		], { stdio: [ 'ignore', 'pipe', 'pipe' ] } ) ), /did not report valid results/ );
+	}
+} );
+
+test( 'reports a runner failure even when all reported tests passed', async () => {
+	await assert.rejects( runBackendSeleniumTests( () => spawn( process.execPath, [
+		'-e', 'console.log(\'REFILL_DEPLOY_TEST_RESULT {"title":"test","status":"PASS"}\'); process.exitCode = 1;'
+	], { stdio: [ 'ignore', 'pipe', 'pipe' ] } ), () => {} ), /runner failed/ );
+} );
+
+test( 'does not read or report archive progress when remote checks fail', async () => {
+	let reads = 0;
+	const source = new Readable( {
+		read() {
+			reads++;
+			this.push( Buffer.from( 'archive' ) );
+			this.push( null );
+		}
+	} );
+	const output = [];
+	const creds = { TOOLFORGE_SSH_KEY_PATH: 'key', TOOLFORGE_USERNAME: 'user', TOOLFORGE_TOOL_NAME: 'tool', REDIS_PASSWORD: 'secret' };
+	await assert.rejects( remote( creds, 'command', source, 7, () => spawn( process.execPath, [
+		'-e', 'process.stdin.once("data", () => process.exit(23));'
+	], { stdio: [ 'pipe', 'pipe', 'ignore' ] } ), ( line ) => output.push( line ) ), /ssh exited with code 23/ );
+	assert.equal( reads, 0 );
+	assert.equal( source.destroyed, true );
+	assert.equal( output.some( ( line ) => line.includes( 'Archive read' ) ), false );
+} );
+
+test( 'streams the archive only after remote readiness and confirms SSH success', async () => {
+	const output = [];
+	const creds = { TOOLFORGE_SSH_KEY_PATH: 'key', TOOLFORGE_USERNAME: 'user', TOOLFORGE_TOOL_NAME: 'tool', REDIS_PASSWORD: 'secret' };
+	const command = 'probe=hello; printf "%s" "$probe"';
+	const mockSsh = [
+		'let data = ""; let ready = false;',
+		'process.stdin.on("data", chunk => { data += chunk; if (!ready && data.includes("\\n")) { ready = true; console.log("REFILL_DEPLOY_ARCHIVE_READY"); } });',
+		'process.stdin.on("end", () => { if (data !== "secret\\narchive") process.exitCode = 2; else console.log("remote complete"); });'
+	].join( '' );
+	await remote( creds, command, Readable.from( [ Buffer.from( 'archive' ) ] ), 7, ( executable, args ) => {
+		assert.equal( executable, 'ssh' );
+		const launcher = args[ args.length - 1 ];
+		assert.match( launcher, /^become tool python3 -c '/ );
+		assert.doesNotMatch( launcher, /\$/ );
+		const encoded = launcher.match( /b64decode\("([A-Za-z0-9+/=]+)"\)/ )[ 1 ];
+		assert.equal( Buffer.from( encoded, 'base64' ).toString( 'utf8' ), command );
+		return spawn( process.execPath, [ '-e', mockSsh ], { stdio: [ 'pipe', 'pipe', 'ignore' ] } );
+	}, ( line ) => output.push( line ) );
+	assert.ok( output.some( ( line ) => line.includes( 'Archive read for SSH' ) ) );
+	assert.ok( output.includes( 'remote complete' ) );
+	assert.equal( output.some( ( line ) => line.includes( 'REFILL_DEPLOY_ARCHIVE_READY' ) || line.includes( 'secret' ) ), false );
+} );
+
+test( 'stops reading and fails when SSH exits during upload', async () => {
+	const source = new Readable( {
+		read() {
+			this.push( Buffer.alloc( 65536 ) );
+		}
+	} );
+	const output = [];
+	const creds = { TOOLFORGE_SSH_KEY_PATH: 'key', TOOLFORGE_USERNAME: 'user', TOOLFORGE_TOOL_NAME: 'tool', REDIS_PASSWORD: 'secret' };
+	const mockSsh = [
+		'let ready = false;',
+		'process.stdin.on("data", () => { if (!ready) { ready = true; console.log("REFILL_DEPLOY_ARCHIVE_READY"); } else process.exit(23); });'
+	].join( '' );
+	await assert.rejects( remote( creds, 'command', source, 1024 * 1024 * 1024, () => spawn(
+		process.execPath, [ '-e', mockSsh ], { stdio: [ 'pipe', 'pipe', 'ignore' ] }
+	), ( line ) => output.push( line ) ), /ssh exited with code 23/ );
+	assert.equal( source.destroyed, true );
+	const count = output.length;
+	await new Promise( ( resolve ) => setTimeout( resolve, 50 ) );
+	assert.equal( output.length, count );
+} );
+
+test( 'quick deployments reuse the local venv and reject a missing one', ( t ) => {
+	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-quick-test-' ) );
+	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
+	const creds = { TOOLFORGE_TOOL_NAME: 'novem-test', TOOLFORGE_WEBSERVICE_TYPE: 'python3.7' };
+	const calls = [];
+	const build = ( ...args ) => calls.push( args );
+	assert.throws( () => preparePythonDependencies( creds, true, temp, build ), /missing python/ );
+	write( temp, 'venv/bin/python', 'python' );
+	assert.throws( () => preparePythonDependencies( creds, true, temp, build ), /missing celery/ );
+	write( temp, 'venv/bin/celery', 'celery' );
+	preparePythonDependencies( creds, true, temp, build );
+	assert.deepEqual( calls, [] );
+	preparePythonDependencies( creds, false, temp, build );
+	assert.deepEqual( calls, [ [ 'novem-test', 'python3.7', temp ] ] );
+} );
+
+test( 'retries API readiness failures and requires HTTP 200', ( t ) => {
+	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-readiness-test-' ) );
+	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
+	const bin = path.join( temp, 'bin' );
+	const countFile = path.join( temp, 'count' );
+	write( bin, 'curl', [
+		'#!/bin/sh',
+		'count=0',
+		'if [ -f "$COUNT_FILE" ]; then read -r count < "$COUNT_FILE"; fi',
+		'count=$((count + 1))',
+		'printf "%s\\n" "$count" > "$COUNT_FILE"',
+		'if [ "$count" -le "$FAIL_COUNT" ]; then printf "%s" "$MOCK_STATUS"; exit "$MOCK_EXIT"; fi',
+		'printf 200',
+		''
+	].join( '\n' ) );
+	write( bin, 'sleep', '#!/bin/sh\nexit 0\n' );
+	fs.chmodSync( path.join( bin, 'curl' ), 0o755 );
+	fs.chmodSync( path.join( bin, 'sleep' ), 0o755 );
+	const gitPath = run( 'git', [ '--exec-path' ] ).trim();
+	const bash = process.platform === 'win32' ?
+		path.resolve( gitPath, '..', '..', '..', 'bin', 'bash.exe' ) : 'bash';
+	const shellBin = process.platform === 'win32' ? run( bash, [ '-c', 'cygpath -u "$1"', '_', bin ] ).trim() : bin;
+	const command = `PATH="${ shellBin }:$PATH"; ${ publicApiReadinessCommand( 'novem-test' ) }`;
+	for ( const scenario of [
+		{ failures: 2, status: '404', exit: '22', expectedAttempts: 3, success: true },
+		{ failures: 1, status: '302', exit: '0', expectedAttempts: 2, success: true },
+		{ failures: 20, status: '404', exit: '22', expectedAttempts: 20, success: false }
+	] ) {
+		fs.rmSync( countFile, { force: true } );
+		const result = spawnSync( bash, [ '-c', command ], {
+			env: { ...process.env, COUNT_FILE: countFile, FAIL_COUNT: String( scenario.failures ), MOCK_STATUS: scenario.status, MOCK_EXIT: scenario.exit },
+			encoding: 'utf8'
+		} );
+		assert.equal( result.status === 0, scenario.success, result.stderr );
+		assert.equal( Number( fs.readFileSync( countFile, 'utf8' ) ), scenario.expectedAttempts );
+		if ( !scenario.success ) {
+			assert.match( result.stderr, /did not become ready after 20 attempts.*404/ );
+		}
+	}
+} );
 
 test( 'deployment preserves remote protected paths except tracked local files', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-test-' ) );
@@ -40,6 +206,7 @@ test( 'deployment preserves remote protected paths except tracked local files', 
 	write( local, 'folder with spaces/file.txt', 'spaces' );
 	write( local, '.gitignore', 'ignored.txt\n' );
 	write( local, 'ignored.txt', 'ignored but uploaded' );
+	write( local, 'scripts/credentials.txt', 'secret' );
 	write( local, 'www/python/venv/bin/celery', '#!/bin/sh\n' );
 	fs.mkdirSync( path.join( local, 'empty directory' ) );
 	write( home, '.kube/tracked', 'old tracked' );
@@ -94,7 +261,7 @@ test( 'deployment preserves remote protected paths except tracked local files', 
 		assert.ok( fs.statSync( path.join( home, 'www/python/venv/bin/celery' ) ).mode & 0o111 );
 	}
 	assert.equal( fs.statSync( path.join( home, 'empty directory' ) ).isDirectory(), true );
-	for ( const name of [ '.kube/local-only', 'logs/local-only', '.hidden-old', 'old' ] ) {
+	for ( const name of [ '.kube/local-only', 'logs/local-only', '.hidden-old', 'old', 'scripts/credentials.txt' ] ) {
 		assert.equal( fs.existsSync( path.join( home, name ) ), false, name );
 	}
 } );
@@ -105,6 +272,27 @@ test( 'archive creation fails if tracked files cannot be determined', ( t ) => {
 	assert.throws( () => createArchive( temp, path.join( temp, 'deploy.tar' ) ), /Could not list tracked files/ );
 } );
 
+test( 'accepts production targets and rejects unsafe image names before deployment', ( t ) => {
+	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-credentials-test-' ) );
+	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
+	const key = path.join( temp, 'key' );
+	const credentials = path.join( temp, 'credentials.txt' );
+	write( temp, 'key', 'test key' );
+	const config = ( tool, image ) => [
+		'TOOLFORGE_USERNAME=test',
+		`TOOLFORGE_SSH_KEY_PATH=${ key }`,
+		`TOOLFORGE_TOOL_NAME=${ tool }`,
+		`TOOLFORGE_WEBSERVICE_TYPE=${ image }`,
+		'REDIS_PASSWORD=test-password'
+	].join( '\n' );
+	fs.writeFileSync( credentials, config( 'refill-api', 'python3.7' ) );
+	assert.equal( loadCredentials( credentials ).TOOLFORGE_TOOL_NAME, 'refill-api' );
+	fs.writeFileSync( credentials, config( 'novem-test', 'python3.7;whoami' ) );
+	assert.throws( () => loadCredentials( credentials ), /must be a Python 3 image name/ );
+	fs.writeFileSync( credentials, config( 'novem-test', 'python3.13' ) );
+	assert.equal( loadCredentials( credentials ).TOOLFORGE_WEBSERVICE_TYPE, 'python3.13' );
+} );
+
 test( 'builds a Python 3.7 virtual environment with Docker before replacing the old one', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-test-' ) );
 	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
@@ -113,8 +301,8 @@ test( 'builds a Python 3.7 virtual environment with Docker before replacing the 
 	const dockerCalls = [];
 	write( temp, 'www/python/venv/old-file', 'old environment' );
 
-	buildPythonDependencies( 'novem-test', pythonDir, ( args, toolName ) => {
-		dockerCalls.push( { args, toolName } );
+	buildPythonDependencies( 'novem-test', 'python3.7', pythonDir, ( args, toolName, webserviceType ) => {
+		dockerCalls.push( { args, toolName, webserviceType } );
 		if ( args[ 1 ] === 'run' ) {
 			write( temp, 'www/python/venv/new-file', 'new environment' );
 		}
@@ -123,6 +311,7 @@ test( 'builds a Python 3.7 virtual environment with Docker before replacing the 
 	assert.deepEqual( dockerCalls[ 0 ].args, [ 'compose', 'build', 'refill-api' ] );
 	assert.deepEqual( dockerCalls[ 1 ].args.slice( 0, 5 ), [ 'compose', 'run', '--rm', 'refill-api', 'bash' ] );
 	assert.ok( dockerCalls.every( ( call ) => call.toolName === 'novem-test' ) );
+	assert.ok( dockerCalls.every( ( call ) => call.webserviceType === 'python3.7' ) );
 	assert.match( dockerCalls[ 1 ].args[ 6 ], /venv=\/data\/project\/novem-test\/www\/python\/venv/ );
 	assert.match( dockerCalls[ 1 ].args[ 6 ], /python3\.7 -m venv --copies/ );
 	assert.match( dockerCalls[ 1 ].args[ 6 ], /pip install -r \/data\/project\/novem-test\/www\/python\/src\/requirements\.txt/ );
@@ -138,7 +327,7 @@ test( 'restores the previous Python environment if Docker setup fails', ( t ) =>
 	const venv = path.join( pythonDir, 'venv' );
 	write( temp, 'www/python/venv/old-file', 'old environment' );
 
-	assert.throws( () => buildPythonDependencies( 'novem-test', pythonDir, ( args ) => {
+	assert.throws( () => buildPythonDependencies( 'novem-test', 'python3.7', pythonDir, ( args ) => {
 		if ( args[ 1 ] === 'run' ) {
 			write( temp, 'www/python/venv/partial-file', 'partial environment' );
 			throw new Error( 'Docker setup failed' );
@@ -149,3 +338,162 @@ test( 'restores the previous Python environment if Docker setup fails', ( t ) =>
 	assert.equal( fs.existsSync( path.join( venv, 'partial-file' ) ), false );
 	assert.equal( fs.existsSync( path.join( pythonDir, `.venv-backup-${ process.pid }` ) ), false );
 } );
+
+for ( const toolName of [ 'novem-test', 'refill-api' ] ) {
+test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
+	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-lifecycle-test-' ) );
+	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
+	const local = path.join( temp, 'local' );
+	const home = path.join( temp, toolName );
+	const bin = path.join( temp, 'bin' );
+	const archive = path.join( temp, 'deploy.tar' );
+	const trace = path.join( temp, 'trace' );
+	const captured = path.join( temp, 'password' );
+	fs.mkdirSync( local );
+	fs.mkdirSync( home );
+	run( 'git', [ 'init', '-q' ], { cwd: local } );
+	write( local, 'new-file', 'deployed' );
+	write( home, 'old-file', 'still present during stop' );
+	createArchive( local, archive );
+
+	write( bin, 'webservice', '#!/bin/sh\nprintf "webservice %s\\n" "$*" >> "$TRACE"\nread -r ignored || :\n' );
+	write( bin, 'id', '#!/bin/sh\nprintf "%s\\n" "${MOCK_USER:-tools.$TOOL_NAME}"\n' );
+	write( bin, 'kubectl', [
+		'#!/bin/sh',
+		'printf "kubectl %s\\n" "$*" >> "$TRACE"',
+		'if [ "$1" = config ]; then case "$*" in *contexts*) printf "%s" "${MOCK_NAMESPACE:-tool-$TOOL_NAME}";; *) printf "%s" "tool-$TOOL_NAME other";; esac; exit; fi',
+		'[ "$1" = "--namespace=tool-$TOOL_NAME" ] || exit 8',
+		'shift',
+		'if [ "$FAIL_ON" = "kubectl $1 $2" ]; then exit 7; fi',
+		'if [ "$1 $2" = "get deployments" ] && [ "$3" = "-l" ]; then',
+		'  case "$5" in --field-selector=metadata.name=*) target=${5#--field-selector=metadata.name=};; *) echo "missing name field selector" >&2; exit 9;; esac',
+		'  if [ -n "$FIRST_RUN" ] || [ -n "$NO_RESOURCES" ] || [ "$target" = "$FOREIGN_JOB" ] || { [ "$target" = "$TOOL_NAME" ] && [ -n "$FOREIGN_WEB" ]; }; then exit; fi',
+		'  case "$target:$4" in',
+		'    "$TOOL_NAME:app.kubernetes.io/managed-by=webservice,name=$TOOL_NAME"|"redis:app.kubernetes.io/created-by=$TOOL_NAME,app.kubernetes.io/managed-by=toolforge-jobs-framework,app.kubernetes.io/name=redis"|"refill-worker:app.kubernetes.io/created-by=$TOOL_NAME,app.kubernetes.io/managed-by=toolforge-jobs-framework,app.kubernetes.io/name=refill-worker") echo "deployment.apps/$target";;',
+		'    *) echo "unexpected ownership selector" >&2; exit 9;;',
+		'  esac',
+		'  exit',
+		'fi',
+		'if [ "$1 $2" = "get deployment" ]; then',
+		'  case "$*" in *" -l "*) echo "name cannot be provided when a selector is specified" >&2; exit 9;; esac',
+		'  if [ "$3" = "$TOOL_NAME-worker" ]; then if [ -n "$LEGACY" ]; then echo "deployment.apps/$TOOL_NAME-worker"; fi; exit; fi',
+		'  if [ -n "$FIRST_RUN" ] || [ -n "$NO_RESOURCES" ]; then exit; fi',
+		'  echo "deployment.apps/$3"',
+		'fi',
+		''
+	].join( '\n' ) );
+	write( bin, 'curl', '#!/bin/sh\nprintf "curl %s\\n" "$*" >> "$TRACE"\nprintf 200\n' );
+	write( bin, 'sleep', '#!/bin/sh\nexit 0\n' );
+	write( bin, 'toolforge', [
+		'#!/bin/sh',
+		'printf "toolforge %s\\n" "$*" >> "$TRACE"',
+		'if [ "$1 $2" = "jobs delete" ] && [ ! -f "$HOME/old-file" ]; then exit 2; fi',
+		'if [ "$1 $2" = "jobs list" ]; then if [ -z "$FIRST_RUN" ] && [ -z "$NO_RESOURCES" ]; then printf "| redis | continuous | running |\\n| refill-worker | continuous | running |\\n| unrelated | continuous | running |\\n"; fi; fi',
+		'if [ "$1 $2" = "envvars list" ]; then printf "name value\\n"; if [ -z "$FIRST_RUN" ]; then printf "REDIS_PASSWORD old\\nCELERY_CONFIG_MODULE old\\n"; fi; fi',
+		'if [ "$1 $2" = "envvars delete" ] && [ "$3" != "--yes-im-sure" ]; then echo "Aborted!" >&2; exit 1; fi',
+		'if [ "$1 $2 $3" = "envvars create REDIS_PASSWORD" ]; then cat > "$CAPTURED"; echo "secret output must be suppressed"; fi',
+		'if [ "$FAIL_ON" = "$1 $2 $3" ]; then exit 3; fi',
+		''
+	].join( '\n' ) );
+	for ( const file of [ 'webservice', 'kubectl', 'toolforge', 'curl', 'sleep', 'id' ] ) {
+		fs.chmodSync( path.join( bin, file ), 0o755 );
+	}
+	const gitPath = run( 'git', [ '--exec-path' ] ).trim();
+	const bash = process.platform === 'win32' ?
+		path.resolve( gitPath, '..', '..', '..', 'bin', 'bash.exe' ) : 'bash';
+	const shellBin = process.platform === 'win32' ? run( bash, [ '-c', 'cygpath -u "$1"', '_', bin ] ).trim() : bin;
+	const shellTemp = process.platform === 'win32' ? run( bash, [ '-c', 'cygpath -u "$1"', '_', temp ] ).trim() : temp;
+	const shellHome = `${ shellTemp }/${ toolName }`;
+	const secret = 'secret $with ! symbols';
+	const command = `PATH="${ shellBin }:$PATH"; ${ toolforgeDeploymentCommand( toolName, 'python3.7', shellTemp ) }`;
+	const env = { ...process.env, HOME: shellHome, TRACE: trace, CAPTURED: captured, TOOL_NAME: toolName };
+	const result = spawnSync( bash, [ '-c', command ], {
+		env,
+		input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+		encoding: 'utf8'
+	} );
+	assert.equal( result.status, 0, result.stderr );
+	assert.equal( fs.readFileSync( captured, 'utf8' ), secret );
+	assert.doesNotMatch( result.stdout, /secret/ );
+	assert.doesNotMatch( result.stderr, /secret/ );
+	assert.equal( fs.readFileSync( path.join( home, 'new-file' ), 'utf8' ), 'deployed' );
+	const calls = fs.readFileSync( trace, 'utf8' );
+	assert.doesNotMatch( calls, /secret/ );
+	assert.ok( calls.indexOf( 'webservice python3.7 stop' ) < calls.indexOf( 'toolforge jobs run --image tool-containers/redis:latest' ) );
+	assert.ok( calls.indexOf( 'toolforge jobs delete refill-worker' ) < calls.indexOf( 'toolforge jobs run --image python3.7' ) );
+	assert.doesNotMatch( calls, /toolforge jobs delete unrelated/ );
+	assert.ok( calls.indexOf( 'toolforge envvars delete --yes-im-sure REDIS_PASSWORD' ) < calls.indexOf( 'toolforge envvars create REDIS_PASSWORD' ) );
+	assert.ok( calls.indexOf( 'toolforge jobs run --image python3.7' ) < calls.indexOf( 'webservice python3.7 start' ) );
+	assert.match( calls, new RegExp( `--namespace=tool-${ toolName }` ) );
+	assert.ok( calls.includes( `/data/project/${ toolName }/www/python/venv/bin/python` ) );
+	assert.ok( calls.includes( `-Q refill-${ toolName }` ) );
+	assert.ok( calls.includes( `https://${ toolName }.toolforge.org/` ) );
+
+	write( home, 'old-file', 'preserve on failure' );
+	fs.writeFileSync( trace, '' );
+	const failed = spawnSync( bash, [ '-c', command ], {
+		env: { ...env, FAIL_ON: 'jobs delete refill-worker' },
+		input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+		encoding: 'utf8'
+	} );
+	assert.notEqual( failed.status, 0 );
+	assert.equal( fs.readFileSync( path.join( home, 'old-file' ), 'utf8' ), 'preserve on failure' );
+	assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /envvars delete|jobs run|webservice python3\.7 start/ );
+
+	fs.writeFileSync( trace, '' );
+	const noWorker = spawnSync( bash, [ '-c', command ], {
+		env: { ...env, FAIL_ON: 'kubectl exec deployment/refill-worker' },
+		input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+		encoding: 'utf8'
+	} );
+	assert.notEqual( noWorker.status, 0 );
+	assert.match( noWorker.stderr, /Celery did not respond/ );
+	assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /webservice python3\.7 start/ );
+
+	write( home, 'old-file', 'old content' );
+	fs.writeFileSync( trace, '' );
+	const firstRun = spawnSync( bash, [ '-c', command ], {
+		env: { ...env, FIRST_RUN: 'yes' },
+		input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+		encoding: 'utf8'
+	} );
+	assert.equal( firstRun.status, 0, firstRun.stderr );
+	const firstRunCalls = fs.readFileSync( trace, 'utf8' );
+	assert.doesNotMatch( firstRunCalls, /webservice python3\.7 stop|envvars delete/ );
+	assert.match( firstRunCalls, /webservice python3\.7 start/ );
+
+	fs.writeFileSync( trace, '' );
+	const retry = spawnSync( bash, [ '-c', command ], {
+		env: { ...env, NO_RESOURCES: 'yes' },
+		input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+		encoding: 'utf8'
+	} );
+	assert.equal( retry.status, 0, retry.stderr );
+	const retryCalls = fs.readFileSync( trace, 'utf8' );
+	assert.doesNotMatch( retryCalls, /webservice python3\.7 stop|jobs delete/ );
+	assert.match( retryCalls, /envvars delete --yes-im-sure REDIS_PASSWORD/ );
+	assert.match( retryCalls, /envvars create REDIS_PASSWORD/ );
+	assert.match( retryCalls, /webservice python3\.7 start/ );
+
+	for ( const failure of [
+		{ options: { MOCK_USER: 'tools.other' }, message: /Wrong Toolforge account/ },
+		{ options: { HOME: shellTemp }, message: /Wrong tool home/ },
+		{ options: { MOCK_NAMESPACE: 'tool-other' }, message: /Wrong Kubernetes namespace/ },
+		{ options: { LEGACY: 'yes' }, message: /Legacy deployments require a separate migration/ },
+		{ options: { FOREIGN_WEB: 'yes' }, message: /web deployment is not managed by webservice/ },
+		{ options: { FOREIGN_JOB: 'redis' }, message: /not an identified Toolforge job/ }
+	] ) {
+		write( home, 'old-file', 'preserve on mismatch' );
+		fs.writeFileSync( trace, '' );
+		const refused = spawnSync( bash, [ '-c', command ], {
+			env: { ...env, ...failure.options },
+			input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+			encoding: 'utf8'
+		} );
+		assert.notEqual( refused.status, 0 );
+		assert.match( refused.stderr, failure.message );
+		assert.equal( fs.readFileSync( path.join( home, 'old-file' ), 'utf8' ), 'preserve on mismatch' );
+		assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /webservice python3\.7 stop|jobs delete|envvars delete/ );
+	}
+} );
+}

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /*
  * Deploys the ReFill back end to Toolforge:
- *   1. Build the Python 3.7 virtual environment with Docker
+ *   1. Build the target Python virtual environment with Docker
  *   2. SSH into login.toolforge.org and `become` the tool account
- *   3. Delete the contents of the home directory except the protected paths
- *   4. Upload the local refill-api.toolforge.org directory into the home directory
+ *   3. Stop the ReFill webservice and jobs before replacing their files
+ *   4. Upload the files, recreate Redis and the worker, and start the webservice
+ *   5. Run the backend Selenium tests
  *
- * Usage: node scripts/deploy.js [--dry-run]
+ * Usage: node scripts/deploy.js [--dry-run] [--quick]
  *
  * Requires Node 18+, Git, Docker Compose, the OpenSSH client (ssh), and tar on your PATH.
  * Credentials are read from scripts/credentials.txt (copy scripts/credentials.example.txt).
@@ -18,6 +19,7 @@
 const fs = require( 'fs' );
 const os = require( 'os' );
 const path = require( 'path' );
+const readline = require( 'readline' );
 const { spawn, spawnSync } = require( 'child_process' );
 
 const args = new Set( process.argv.slice( 2 ) );
@@ -29,8 +31,11 @@ if ( args.has( '--askpass' ) ) {
 }
 
 const dryRun = args.has( '--dry-run' );
+const quick = args.has( '--quick' );
 
 const apiDir = path.resolve( __dirname, '..' );
+const frontendDir = path.resolve( apiDir, '..', 'refill.toolforge.org' );
+const seleniumRunner = path.join( frontendDir, 'node_modules', '@wdio', 'cli', 'bin', 'wdio.js' );
 const credentialsPath = path.join( __dirname, 'credentials.txt' );
 const protectedDirectories = [ '.kube', '.toolskube', 'logs' ];
 const protectedFiles = [ '.bash_history', '.bash_logout', '.bashrc', '.profile', 'replica.my.cnf' ];
@@ -39,12 +44,12 @@ function fail( message ) {
 	throw new Error( message );
 }
 
-function loadCredentials() {
-	if ( !fs.existsSync( credentialsPath ) ) {
+function loadCredentials( file = credentialsPath ) {
+	if ( !fs.existsSync( file ) ) {
 		fail( 'scripts/credentials.txt not found. Copy scripts/credentials.example.txt to scripts/credentials.txt and fill it in.' );
 	}
 	const creds = {};
-	for ( const rawLine of fs.readFileSync( credentialsPath, 'utf8' ).split( /\r?\n/ ) ) {
+	for ( const rawLine of fs.readFileSync( file, 'utf8' ).split( /\r?\n/ ) ) {
 		const line = rawLine.trim();
 		if ( !line || line.startsWith( '#' ) ) {
 			continue;
@@ -55,7 +60,7 @@ function loadCredentials() {
 		}
 		creds[ line.slice( 0, eq ).trim() ] = line.slice( eq + 1 ).trim().replace( /^(["'])(.*)\1$/, '$2' );
 	}
-	for ( const key of [ 'TOOLFORGE_USERNAME', 'TOOLFORGE_SSH_KEY_PATH', 'TOOLFORGE_TOOL_NAME' ] ) {
+	for ( const key of [ 'TOOLFORGE_USERNAME', 'TOOLFORGE_SSH_KEY_PATH', 'TOOLFORGE_TOOL_NAME', 'TOOLFORGE_WEBSERVICE_TYPE', 'REDIS_PASSWORD' ] ) {
 		if ( !creds[ key ] ) {
 			fail( `${ key } is missing from scripts/credentials.txt.` );
 		}
@@ -67,6 +72,12 @@ function loadCredentials() {
 	// These values end up in a remote shell command, so keep them strict.
 	if ( !/^[a-z0-9][a-z0-9-]*$/.test( creds.TOOLFORGE_TOOL_NAME ) ) {
 		fail( 'TOOLFORGE_TOOL_NAME must contain only lowercase letters, digits and hyphens.' );
+	}
+	if ( !/^python3\.[0-9]+$/.test( creds.TOOLFORGE_WEBSERVICE_TYPE ) ) {
+		fail( 'TOOLFORGE_WEBSERVICE_TYPE must be a Python 3 image name, such as python3.7.' );
+	}
+	if ( /[\r\n\0]/.test( creds.REDIS_PASSWORD ) ) {
+		fail( 'REDIS_PASSWORD must not contain newlines or NUL characters.' );
 	}
 	if ( !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test( creds.TOOLFORGE_USERNAME ) ) {
 		fail( 'TOOLFORGE_USERNAME contains invalid characters.' );
@@ -159,50 +170,86 @@ function secureKeyIfNeeded( creds ) {
 	creds.TOOLFORGE_SSH_KEY_PATH = copy;
 }
 
-function remote( creds, remoteCommand, stdinSource, archiveSize ) {
+function remote( creds, remoteCommand, stdinSource, archiveSize, spawnProcess = spawn, log = console.log ) {
 	return new Promise( ( resolve, reject ) => {
+		// become expands shell variables before the script runs: $namespace was empty
+		// during the namespace check. Decode the script only after becoming the tool.
+		const encodedCommand = Buffer.from( remoteCommand, 'utf8' ).toString( 'base64' );
+		const launcher = `import base64,os;os.execvp("bash",["bash","-c",base64.b64decode("${ encodedCommand }").decode()])`;
 		const sshArgs = [
 			'-i', creds.TOOLFORGE_SSH_KEY_PATH,
 			'-o', 'IdentitiesOnly=yes',
 			'-o', 'StrictHostKeyChecking=accept-new',
 			`${ creds.TOOLFORGE_USERNAME }@login.toolforge.org`,
-			`become ${ creds.TOOLFORGE_TOOL_NAME } bash -c '${ remoteCommand }'`
+			`become ${ creds.TOOLFORGE_TOOL_NAME } python3 -c '${ launcher }'`
 		];
-		console.log( `> ssh ${ sshArgs.join( ' ' ) }` );
-		const ssh = spawn( 'ssh', sshArgs, { env: sshEnv, stdio: [ 'pipe', 'inherit', 'inherit' ] } );
+		log( `> ssh ${ sshArgs.slice( 0, -1 ).join( ' ' ) } become ${ creds.TOOLFORGE_TOOL_NAME } [deployment script]` );
+		const ssh = spawnProcess( 'ssh', sshArgs, { env: sshEnv, stdio: [ 'pipe', 'pipe', 'inherit' ] } );
 		const heartbeat = setInterval( () => {
-			console.log( 'Toolforge deployment is still in progress...' );
+			log( 'Toolforge deployment is still in progress...' );
 		}, 20000 );
 		let bytesSent = 0;
 		let lastReportedPercent = 0;
-		stdinSource.on( 'data', ( chunk ) => {
-			bytesSent += chunk.length;
-			const percent = archiveSize ? Math.floor( bytesSent * 100 / archiveSize ) : 100;
-			if ( percent >= lastReportedPercent + 10 || bytesSent >= archiveSize ) {
-				console.log( `Sending deployment archive to Toolforge: ${ Math.min( percent, 100 ) }%` );
-				lastReportedPercent = percent;
+		let ready = false;
+		let inputFinished = false;
+		let streamError;
+		const output = readline.createInterface( { input: ssh.stdout } );
+		output.on( 'line', ( line ) => {
+			if ( line !== 'REFILL_DEPLOY_ARCHIVE_READY' ) {
+				log( line );
+				return;
 			}
+			if ( ready ) {
+				return;
+			}
+			ready = true;
+			stdinSource.on( 'data', ( chunk ) => {
+				bytesSent += chunk.length;
+				const percent = archiveSize ? Math.floor( bytesSent * 100 / archiveSize ) : 100;
+				if ( percent >= lastReportedPercent + 10 || bytesSent >= archiveSize ) {
+					log( `Archive read for SSH (transfer not yet confirmed): ${ Math.min( percent, 100 ) }%` );
+					lastReportedPercent = percent;
+				}
+			} );
+			stdinSource.pipe( ssh.stdin );
 		} );
 		stdinSource.on( 'error', ( error ) => {
-			clearInterval( heartbeat );
+			streamError = error;
+			stdinSource.unpipe( ssh.stdin );
 			ssh.kill();
-			reject( error );
 		} );
 		ssh.stdin.on( 'error', ( error ) => {
-			clearInterval( heartbeat );
-			reject( error );
+			streamError = error;
+			stdinSource.unpipe( ssh.stdin );
+			stdinSource.destroy();
 		} );
-		stdinSource.pipe( ssh.stdin );
+		ssh.stdin.on( 'finish', () => {
+			inputFinished = true;
+		} );
+		ssh.stdin.write( creds.REDIS_PASSWORD + '\n' );
 		ssh.on( 'error', ( error ) => {
-			clearInterval( heartbeat );
-			reject( error );
+			streamError = error;
+			stdinSource.destroy();
 		} );
-		ssh.on( 'close', ( code ) => {
+		ssh.on( 'close', ( code, signal ) => {
 			clearInterval( heartbeat );
-			if ( code === 0 ) {
-				resolve();
+			stdinSource.unpipe( ssh.stdin );
+			stdinSource.destroy();
+			const finish = () => {
+				if ( code !== 0 ) {
+					reject( new Error( `ssh ${ signal ? `terminated by ${ signal }` : `exited with code ${ code }` }${ streamError ? ` (${ streamError.message })` : '' }` ) );
+				} else if ( streamError ) {
+					reject( new Error( `Deployment upload failed: ${ streamError.message }` ) );
+				} else if ( !ready || !inputFinished || bytesSent !== archiveSize ) {
+					reject( new Error( 'Deployment archive was not completely sent to SSH.' ) );
+				} else {
+					resolve();
+				}
+			};
+			if ( stdinSource.closed ) {
+				finish();
 			} else {
-				reject( new Error( `ssh exited with code ${ code }` ) );
+				stdinSource.once( 'close', finish );
 			}
 		} );
 	} );
@@ -221,6 +268,9 @@ function archiveEntries( directory, tracked ) {
 	function visit( relative ) {
 		for ( const entry of fs.readdirSync( path.join( directory, relative ), { withFileTypes: true } ) ) {
 			const name = relative ? `${ relative }/${ entry.name }` : entry.name;
+			if ( name === 'scripts/credentials.txt' ) {
+				continue;
+			}
 			const root = name.split( '/' )[ 0 ];
 			const protectedPath = protectedDirectories.includes( root ) || protectedFiles.includes( root );
 			const trackedPath = tracked.has( name );
@@ -266,12 +316,97 @@ function deploymentCommand() {
 	].join( ' && ' );
 }
 
-function runDocker( dockerArgs, toolName ) {
+function removeManagedInfrastructure( toolName, webserviceType ) {
+	return [
+		'echo "Listing tool-owned deployments and jobs before removal..."',
+		'kube get deployments -o wide --show-labels',
+		'jobs=$(toolforge jobs list)',
+		'printf "%s\\n" "$jobs"',
+		'envvars=$(toolforge envvars list)',
+		'job_exists() { printf "%s\\n" "$jobs" | grep -Eq "[|][[:space:]]*$1[[:space:]]*[|]"; }',
+		'wait_for_pods() { pods=$(kube get pods -l "$1" -o name) || return; if [ -n "$pods" ]; then kube wait --for=delete $pods --timeout=120s; fi; }',
+		'wait_for_deployment() { resource=$(kube get deployment "$1" --ignore-not-found -o name) || return; if [ -n "$resource" ]; then kube wait --for=delete "$resource" --timeout=120s; fi; }',
+		`legacy=$(kube get deployment ${ toolName }-worker ${ toolName }-scheduler --ignore-not-found -o name)`,
+		'if [ -n "$legacy" ]; then echo "Legacy deployments require a separate migration; refusing to replace files:" >&2; printf "%s\\n" "$legacy" >&2; exit 1; fi',
+		`webdeployment=$(kube get deployment ${ toolName } --ignore-not-found -o name)`,
+		`managedweb=$(kube get deployments -l app.kubernetes.io/managed-by=webservice,name=${ toolName } --field-selector=metadata.name=${ toolName } -o name)`,
+		'if [ -n "$webdeployment" ] && [ -z "$managedweb" ]; then echo "The web deployment is not managed by webservice; refusing to remove it." >&2; exit 1; fi',
+		`check_job() { existing=$(kube get deployment "$1" --ignore-not-found -o name) || return; owned=$(kube get deployments -l "app.kubernetes.io/created-by=${ toolName },app.kubernetes.io/managed-by=toolforge-jobs-framework,app.kubernetes.io/name=$1" --field-selector="metadata.name=$1" -o name) || return; if [ -n "$existing" ] && { [ -z "$owned" ] || ! job_exists "$1"; }; then echo "Job deployment $1 is not an identified Toolforge job for this tool; refusing to remove it." >&2; return 1; fi; }`,
+		'check_job refill-worker',
+		'check_job redis',
+		'echo "Stopping ReFill webservice and jobs..."',
+		`if [ -n "$managedweb" ]; then webservice ${ webserviceType } stop; fi`,
+		'if job_exists refill-worker; then toolforge jobs delete refill-worker; fi',
+		'if job_exists redis; then toolforge jobs delete redis; fi',
+		`wait_for_deployment ${ toolName }`,
+		'wait_for_deployment refill-worker',
+		'wait_for_deployment redis',
+		`wait_for_pods app.kubernetes.io/managed-by=webservice,name=${ toolName }`,
+		`wait_for_pods app.kubernetes.io/name=refill-worker,app.kubernetes.io/managed-by=toolforge-jobs-framework,app.kubernetes.io/created-by=${ toolName }`,
+		`wait_for_pods app.kubernetes.io/name=redis,app.kubernetes.io/managed-by=toolforge-jobs-framework,app.kubernetes.io/created-by=${ toolName }`,
+		'echo "Removing ReFill environment settings..."',
+		'if printf "%s\\n" "$envvars" | grep -Eq "^[[:space:]]*REDIS_PASSWORD[[:space:]]"; then toolforge envvars delete --yes-im-sure REDIS_PASSWORD > /dev/null; fi',
+		'if printf "%s\\n" "$envvars" | grep -Eq "^[[:space:]]*CELERY_CONFIG_MODULE[[:space:]]"; then toolforge envvars delete --yes-im-sure CELERY_CONFIG_MODULE > /dev/null; fi',
+		'if printf "%s\\n" "$envvars" | grep -Eq "^[[:space:]]*REFILL_TOOL_NAME[[:space:]]"; then toolforge envvars delete --yes-im-sure REFILL_TOOL_NAME > /dev/null; fi',
+		'unset envvars'
+	].join( ' && ' );
+}
+
+function publicApiReadinessCommand( toolName ) {
+	return `{ attempt=1; while :; do status=$(curl -fsS -o /dev/null -w "%{http_code}" --connect-timeout 5 --max-time 10 https://${ toolName }.toolforge.org/); ` +
+		'curl_status=$?; if [ "$curl_status" -eq 0 ] && [ "$status" = 200 ]; then break; fi; ' +
+		'if [ "$attempt" -ge 20 ]; then printf "Public API did not become ready after %s attempts (last HTTP status: %s; curl exit: %s).\\n" "$attempt" "${status:-unavailable}" "$curl_status" >&2; exit 1; fi; ' +
+		'printf "Public API not ready (HTTP %s; curl exit %s); retrying (%s/20)...\\n" "${status:-unavailable}" "$curl_status" "$attempt"; sleep 3; attempt=$((attempt + 1)); done; }';
+}
+
+function rebuildToolforge( toolName, webserviceType ) {
+	const projectPath = `/data/project/${ toolName }`;
+	return [
+		'echo "Creating Redis and Celery settings..."',
+		'printf "%s" "$redis_password" | toolforge envvars create REDIS_PASSWORD > /dev/null',
+		'unset redis_password',
+		'toolforge envvars create CELERY_CONFIG_MODULE celeryconfig_toolforge > /dev/null',
+		`toolforge envvars create REFILL_TOOL_NAME ${ toolName } > /dev/null`,
+		'toolforge jobs run --image tool-containers/redis:latest --command server --continuous --emails none --port 6379 redis',
+		'kube rollout status deployment/redis --timeout=120s',
+		`toolforge jobs run --image ${ webserviceType } --command "${ projectPath }/www/python/venv/bin/python -m celery --workdir ${ projectPath }/www/python/src --config celeryconfig_toolforge -A refill.tasks worker -Q refill-${ toolName } --loglevel=INFO" --continuous --emails none refill-worker`,
+		'kube rollout status deployment/refill-worker --timeout=120s',
+		'echo "Waiting for the Celery worker to respond through Redis..."',
+		`{ attempt=0; until kube exec deployment/refill-worker -- ${ projectPath }/www/python/venv/bin/python -m celery --workdir ${ projectPath }/www/python/src --config celeryconfig_toolforge -A refill.tasks inspect --timeout=5 ping > /dev/null 2>&1; do attempt=$((attempt + 1)); if [ "$attempt" -ge 6 ]; then echo "Celery did not respond; inspect the refill-worker logs and Redis connection." >&2; exit 1; fi; sleep 5; done; }`,
+		`webservice ${ webserviceType } start`,
+		`kube rollout status deployment/${ toolName } --timeout=120s`,
+		'echo "Checking the public API..."',
+		publicApiReadinessCommand( toolName ),
+		'echo "ReFill infrastructure recreated."'
+	].join( ' && ' );
+}
+
+function toolforgeDeploymentCommand( toolName, webserviceType, projectHome = '/data/project' ) {
+	return [
+		'set -o pipefail',
+		'IFS= read -r redis_password',
+		`{ [ "$(id -un)" = "tools.${ toolName }" ] || { echo "Wrong Toolforge account; refusing deployment." >&2; exit 1; }; }`,
+		`{ [ "$HOME" = "${ projectHome }/${ toolName }" ] || { echo "Wrong tool home; refusing deployment." >&2; exit 1; }; }`,
+		'namespace=$(kubectl config view --minify -o "jsonpath={.contexts[0].context.namespace}")',
+		`{ [ "$namespace" = "tool-${ toolName }" ] || { printf "Wrong Kubernetes namespace: expected tool-${ toolName }, got [%s] on %s; refusing deployment.\\n" "$namespace" "$(hostname)" >&2; exit 1; }; }`,
+		`kube() { kubectl --namespace=tool-${ toolName } "$@"; }`,
+		`( ${ removeManagedInfrastructure( toolName, webserviceType ) } ) < /dev/null`,
+		'echo "REFILL_DEPLOY_ARCHIVE_READY"',
+		deploymentCommand(),
+		rebuildToolforge( toolName, webserviceType )
+	].join( ' && ' );
+}
+
+function runDocker( dockerArgs, toolName, webserviceType ) {
 	console.log( `> docker ${ dockerArgs.join( ' ' ) }` );
 	const result = spawnSync( 'docker', dockerArgs, {
 		cwd: apiDir,
 		stdio: 'inherit',
-		env: { ...process.env, TOOLFORGE_TOOL_NAME: toolName }
+		env: {
+			...process.env,
+			TOOLFORGE_TOOL_NAME: toolName,
+			TOOLFORGE_PYTHON_IMAGE: `docker-registry.tools.wmflabs.org/toolforge-${ webserviceType.replace( '.', '' ) }-sssd-web:latest`
+		}
 	} );
 	if ( result.error || result.status !== 0 ) {
 		const detail = result.error ? result.error.message : `exit code ${ result.status }`;
@@ -279,7 +414,7 @@ function runDocker( dockerArgs, toolName ) {
 	}
 }
 
-function buildPythonDependencies( toolName, pythonDir = path.join( apiDir, 'www', 'python' ), runDockerCommand = runDocker ) {
+function buildPythonDependencies( toolName, webserviceType, pythonDir = path.join( apiDir, 'www', 'python' ), runDockerCommand = runDocker ) {
 	const venvPath = path.join( pythonDir, 'venv' );
 	const backupPath = path.join( pythonDir, `.venv-backup-${ process.pid }` );
 	const projectPath = `/data/project/${ toolName }`;
@@ -294,16 +429,16 @@ function buildPythonDependencies( toolName, pythonDir = path.join( apiDir, 'www'
 	}
 
 	try {
-		runDockerCommand( [ 'compose', 'build', 'refill-api' ], toolName );
-		console.log( `Building the Python 3.7 environment for Toolforge tool "${ toolName }"...` );
+		runDockerCommand( [ 'compose', 'build', 'refill-api' ], toolName, webserviceType );
+		console.log( `Building the ${ webserviceType } environment for Toolforge tool "${ toolName }"...` );
 		runDockerCommand( [
 			'compose', 'run', '--rm', 'refill-api', 'bash', '-c',
 			`set -eu; venv=${ projectPath }/www/python/venv; ` +
 			'if [ -e "$venv" ]; then echo "Remove or move the existing www/python/venv before rebuilding." >&2; exit 1; fi; ' +
-			'python3.7 -m venv --copies "$venv"; rm "$venv/lib64"; ' +
+			`${ webserviceType } -m venv --copies "$venv"; if [ -L "$venv/lib64" ]; then rm "$venv/lib64"; fi; ` +
 			`"$venv/bin/python" -m pip install -r ${ projectPath }/www/python/src/requirements.txt; ` +
 			'"$venv/bin/python" -m pip check; "$venv/bin/celery" --version'
-		], toolName );
+		], toolName, webserviceType );
 	} catch ( error ) {
 		try {
 			fs.rmSync( venvPath, { recursive: true, force: true } );
@@ -321,26 +456,94 @@ function buildPythonDependencies( toolName, pythonDir = path.join( apiDir, 'www'
 	}
 }
 
+function preparePythonDependencies( creds, quickMode, pythonDir = path.join( apiDir, 'www', 'python' ), build = buildPythonDependencies ) {
+	if ( !quickMode ) {
+		build( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE, pythonDir );
+		return;
+	}
+	const bin = path.join( pythonDir, 'venv', 'bin' );
+	for ( const file of [ 'python', 'celery' ] ) {
+		if ( !fs.existsSync( path.join( bin, file ) ) ) {
+			fail( `Cannot use --quick: local virtual environment is missing ${ file }. Run a normal deployment first.` );
+		}
+	}
+	console.log( 'Quick deployment: using the existing local Python environment; skipping Docker.' );
+}
+
+function runBackendSeleniumTests( spawnProcess = spawn, writeLine = ( line ) => console.log( line ) ) {
+	return new Promise( ( resolve, reject ) => {
+		const child = spawnProcess( process.execPath, [
+			seleniumRunner, 'run', 'wdio.conf.js', '--spec', 'tests/selenium/specs/backend_api.js', '--logLevel', 'silent'
+		], {
+			cwd: frontendDir,
+			env: { ...process.env, REFILL_DEPLOY_TEST_RESULTS: '1' },
+			stdio: [ 'ignore', 'pipe', 'pipe' ]
+		} );
+		const marker = 'REFILL_DEPLOY_TEST_RESULT ';
+		let results = 0;
+		let failed = false;
+		let invalidResult = false;
+		const lines = readline.createInterface( { input: child.stdout } );
+		lines.on( 'line', ( line ) => {
+			const start = line.indexOf( marker );
+			if ( start === -1 ) {
+				return;
+			}
+			let result;
+			try {
+				result = JSON.parse( line.slice( start + marker.length ) );
+			} catch ( error ) {
+				invalidResult = true;
+				return;
+			}
+			if ( !result || typeof result.title !== 'string' || ![ 'PASS', 'FAIL', 'SKIP' ].includes( result.status ) ) {
+				invalidResult = true;
+				return;
+			}
+			results++;
+			failed ||= result.status !== 'PASS';
+			writeLine( `${ result.status }: ${ result.title }` );
+		} );
+		child.stderr.resume();
+		child.on( 'error', ( error ) => reject( new Error( `Could not start backend Selenium tests: ${ error.message }` ) ) );
+		child.on( 'close', ( code ) => {
+			if ( invalidResult || results === 0 ) {
+				reject( new Error( 'Backend Selenium tests did not report valid results. Run the backend API spec directly for details.' ) );
+			} else if ( code !== 0 && !failed ) {
+				reject( new Error( 'The backend Selenium runner failed. Run the backend API spec directly for details.' ) );
+			} else {
+				resolve( code === 0 && !failed ? 0 : ( code || 1 ) );
+			}
+		} );
+	} );
+}
+
 async function main() {
 	const creds = loadCredentials();
+	if ( !dryRun && !fs.existsSync( seleniumRunner ) ) {
+		fail( 'Frontend Selenium dependencies are missing. Run npm ci in /refill.toolforge.org/ folder before deploying.' );
+	}
 	const archiveDir = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-' ) );
 	try {
 		const archivePath = path.join( archiveDir, 'deploy.tar' );
 		if ( !dryRun ) {
-			buildPythonDependencies( creds.TOOLFORGE_TOOL_NAME );
+			await setupPassphrase();
+			console.log( 'SSH passphrase captured. Preparing the Toolforge connection.' );
+			secureKeyIfNeeded( creds );
+			preparePythonDependencies( creds, quick );
 		}
 		createArchive( apiDir, archivePath );
-		console.warn( 'Warning: the upload includes ignored files, including scripts/credentials.txt. Toolforge files may be publicly readable.' );
+		console.warn( 'Warning: the upload includes ignored files other than scripts/credentials.txt. Toolforge files may be publicly readable.' );
 		if ( dryRun ) {
-			console.log( `Dry run: would replace the home directory contents for tool "${ creds.TOOLFORGE_TOOL_NAME }" with ${ apiDir }, preserving protected paths unless tracked locally.` );
+			console.log( `Dry run: would ${ quick ? 'reuse the local Python environment' : 'build the Python environment with Docker' }, rebuild ReFill infrastructure, replace files for "${ creds.TOOLFORGE_TOOL_NAME }" using ${ creds.TOOLFORGE_WEBSERVICE_TYPE }, and run backend Selenium tests.` );
 			return;
 		}
-		await setupPassphrase();
-		console.log( 'SSH passphrase captured. Preparing the Toolforge connection.' );
-		secureKeyIfNeeded( creds );
-		console.log( 'Connecting to Toolforge and streaming the deployment archive.' );
-		await remote( creds, deploymentCommand(), fs.createReadStream( archivePath ), fs.statSync( archivePath ).size );
-		console.log( '\nBack-end files uploaded.' );
+		console.log( 'Connecting to Toolforge; the archive will be streamed after the remote checks.' );
+		const command = toolforgeDeploymentCommand( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE );
+		await remote( creds, command, fs.createReadStream( archivePath ), fs.statSync( archivePath ).size );
+		console.log( '\nBack-end deployment complete.' );
+		console.log( 'Running backend Selenium tests...' );
+		process.exitCode = await runBackendSeleniumTests();
 	} finally {
 		if ( askpass ) {
 			askpass.cleanup();
@@ -359,4 +562,4 @@ if ( require.main === module ) {
 	} );
 }
 
-module.exports = { archiveEntries, buildPythonDependencies, createArchive, deploymentCommand };
+module.exports = { archiveEntries, buildPythonDependencies, createArchive, deploymentCommand, loadCredentials, preparePythonDependencies, publicApiReadinessCommand, remote, runBackendSeleniumTests, toolforgeDeploymentCommand };

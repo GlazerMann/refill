@@ -36,7 +36,9 @@ There are two copies of the Python backend package:
 * `www/python/src/` is the webservice runtime layout used on Toolforge.
   Toolforge starts `app.py` there, which imports its adjacent `refill`
   package. This directory also contains the deployment dependency files and
-  Celery configuration.
+  Celery configuration. The new deployment-managed worker also runs from this
+  directory, using a private Redis service and a queue based on the tool name.
+  The existing production worker and scheduler require a separate migration.
 
 The package files (and the two `app.py` entry points) are currently identical,
 but these are separate checked-in copies, not a generated link: the deploy

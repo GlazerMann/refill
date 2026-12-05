@@ -12,7 +12,7 @@ See [README_BACKEND_ARCHITECTURE.md](README_BACKEND_ARCHITECTURE.md)
 
 ### Build Python dependencies for deployment
 
-The local Docker image uses the Toolforge Python 3.7 webservice image. The
+The local Docker image uses the selected Toolforge Python webservice image. The
 repository is mounted at the same path as the selected Toolforge tool's home,
 so Python writes the virtual environment directly to `www/python/venv` and its
 libraries to `www/python/venv/lib/python3.7/site-packages`. The deployment
@@ -21,7 +21,8 @@ This matters because venv activation and executable scripts contain absolute
 paths: a `novem-test` deployment must be built under
 `/data/project/novem-test`, not `/data/project/refill-api`.
 
-To manually build for the production tool from the repository root, run:
+To manually build the current Python 3.7 environment for the production tool
+from the repository root, run:
 
 ```powershell
 cd refill-api.toolforge.org
@@ -45,28 +46,72 @@ this automatically.
 ### How to deploy
 
 Copy `refill-api.toolforge.org/scripts/credentials.example.txt` to
-`refill-api.toolforge.org/scripts/credentials.txt` and fill it in. Then run:
+`refill-api.toolforge.org/scripts/credentials.txt` and fill in the SSH
+settings, the desired `TOOLFORGE_TOOL_NAME` (for example `novem-test`),
+`TOOLFORGE_WEBSERVICE_TYPE=python3.7` and a strong `REDIS_PASSWORD`. Keep the
+credentials file private; it is excluded from the upload. Then run:
 
 ```
 cd refill-api.toolforge.org
 node scripts/deploy.js
 ```
 
-The deployment script replaces the tool's unprotected home-directory files,
-including the Python environment. Before creating the upload archive or
-connecting to Toolforge, it runs the Docker build and Python 3.7 environment
-installation commands described above. An existing local `www/python/venv` is
+The script prompts for the SSH key passphrase before building or archiving, so
+no further input is needed during deployment. To skip Docker and deploy the
+existing local files instead, run `node scripts/deploy.js --quick`. The local
+`www/python/venv` must already be complete and built for the selected tool
+name and Python version; `--quick` does not rebuild or verify its dependencies.
+Use a normal deployment after changing those settings or dependencies.
+`--dry-run` does not prompt, run Docker, or make remote changes.
+
+The deployment script verifies the tool account, its home directory and the
+current Kubernetes namespace before making changes. It lists deployments and
+jobs, checks ownership labels for the resources it manages, then stops the
+webservice and deletes only the `refill-worker` and `redis` jobs before
+replacing files. It deletes and recreates `REDIS_PASSWORD`,
+`CELERY_CONFIG_MODULE` and `REFILL_TOOL_NAME`, then recreates Redis, the worker
+and the webservice. The Celery queue is `refill-<tool name>`. Other jobs and
+environment variables are not reset. This
+causes downtime, interrupts active jobs, and discards Redis's queued tasks and
+stored results. The script waits for the pods to stop before replacing files,
+checks the recreated deployments, pings Celery through Redis, and retries the
+public API readiness check while it starts. If a step fails, the deployment
+stops; inspect its error and the Toolforge logs before retrying.
+
+Finally, the script runs `backend_api.js` against both `refill-api` and
+`novem-test`, printing each test's result. It runs the whole file even if tests
+fail; failures set a nonzero exit code and do not roll back the deployment.
+The tests submit jobs and may fetch external pages, but do not save wiki edits.
+Install the frontend dependencies with `npm ci` in `refill.toolforge.org` and
+have Chrome available before deploying. For full failure details, run:
+
+```
+cd refill.toolforge.org
+npx wdio run wdio.conf.js --spec tests/selenium/specs/backend_api.js
+```
+
+The script does not delete legacy deployments it did not create. In particular,
+the existing `refill-api-worker` and `refill-api-scheduler` deployments use
+shared Redis and need a separate migration before deploying to `refill-api`;
+the script refuses to proceed while those legacy deployments exist. Switching
+to the private Redis setup also changes where task results are stored, so old
+results will not be available through the new backend.
+
+The script replaces the tool's unprotected home-directory files, including the
+Python environment; this can remove other unprotected files as well. Other
+ignored files are still included in the upload and may be publicly readable.
+Before creating the upload archive or connecting to Toolforge, it builds the
+Python environment with Docker. An existing local `www/python/venv` is
 temporarily moved aside during the rebuild, restored if the Docker step fails,
 and replaced by the newly built environment on success. Docker with Compose is
-therefore required for a normal deployment; `--dry-run` skips the Docker build.
-The deployment tool name determines the Docker mount and venv paths, so the
-generated absolute paths remain valid when deploying to `novem-test`.
+required for a normal deployment; `--dry-run` skips the build and remote changes.
+The tool name determines the Docker mount and venv paths. The selected
+webservice type also selects the worker image, Python executable, and matching
+Toolforge Docker image. Changing the version alone does **not** upgrade or
+validate the application's Python 3.7-pinned dependencies; a version upgrade
+still requires compatible dependencies and testing.
 
-TODO - need to run restart.sh, which restarts the celery workers
-
-TODO - restart the webserver using `webserver restart`
-
-### Isolated novem-test worker
+### Isolated novem-test worker (manual setup)
 
 The test tool uses its own password-protected Redis service and the
 `refill-novem-test` queue. These commands are only for `novem-test`; do not
@@ -86,8 +131,8 @@ webservice python3.7 restart
 toolforge jobs run --image python3.7 --command '/data/project/novem-test/www/python/venv/bin/python -m celery --workdir /data/project/novem-test/www/python/src --config celeryconfig_novem -A refill.tasks worker -Q refill-novem-test --loglevel=INFO' --continuous --emails none refill-worker
 ```
 
-The environment variables and jobs persist between deployments. After a later
-deployment, restart the webservice and worker:
+For a manual file deployment without the automated rebuild, restart the
+webservice and worker:
 
 ```bash
 webservice python3.7 restart
@@ -100,7 +145,8 @@ production.
 ### How to set up ToolForge from scratch again
 
 - Copy over the folder structure and settings files located in this repo's /refill-api.toolforge.org/ directory.
-- Follow the "How to deploy" directions above.
+- The deploy script above does not migrate production's legacy worker and
+  scheduler; production still requires a separate migration.
 - SSH into ToolForge and run the following commands to start the webserver:
 
 ```

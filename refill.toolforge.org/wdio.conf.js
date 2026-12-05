@@ -23,3 +23,11 @@ exports.config = {
 		timeout: 60000
 	}
 };
+
+if ( process.env.REFILL_DEPLOY_TEST_RESULTS === '1' ) {
+	exports.config.afterTest = ( test, context, result ) => {
+		const title = context.test.fullTitle();
+		const status = result.skipped ? 'SKIP' : result.passed ? 'PASS' : 'FAIL';
+		process.stdout.write( '\nREFILL_DEPLOY_TEST_RESULT ' + JSON.stringify( { title, status } ) + '\n' );
+	};
+}
