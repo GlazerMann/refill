@@ -113,6 +113,32 @@ webservice restart
 ./restart.sh
 ```
 
+### Troubleshooting
+
+#### `webservice status` says stopped, but `webservice python3.7 start` says the job is already running
+
+This has occurred on `novem-test` even though its webservice was running.
+Check the status with the webservice type specified, and inspect the jobs and
+Kubernetes resources as `tools.novem-test`:
+
+```bash
+webservice python3.7 status
+toolforge jobs list
+kubectl get all -o wide
+```
+
+In the observed case, the typed status reported the webservice running and
+the `novem-test` deployment and pod were ready. `redis` and `refill-worker`
+are separate jobs; do not delete them to resolve this status mismatch. Check
+that `https://novem-test.toolforge.org/` responds as well. If a restart is
+needed after deployment, use `webservice python3.7 restart`, then check the
+typed status and API again.
+
+`webservice restart` without a type requires a `service.template` specifying
+the type; otherwise use `webservice python3.7 restart` for this legacy service.
+Python 3.7 is deprecated on Toolforge. The reason untyped status returned a
+different result in this case has not been established.
+
 ### Dependencies
 
 * TODO
