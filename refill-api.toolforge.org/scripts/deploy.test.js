@@ -58,11 +58,23 @@ test( 'deployment preserves remote protected paths except tracked local files', 
 	const gitPath = run( 'git', [ '--exec-path' ] ).trim();
 	const bash = process.platform === 'win32' ?
 		path.resolve( gitPath, '..', '..', '..', 'bin', 'bash.exe' ) : 'bash';
-	run( bash, [ '-c', deploymentCommand() ], {
+	const deploymentOutput = run( bash, [ '-c', deploymentCommand() ], {
 		env: { ...process.env, HOME: home },
 		input: fs.readFileSync( archive ),
 		encoding: null
 	} );
+	const deploymentMilestones = [
+		'Removing existing unprotected files...',
+		'Extracting deployment archive...',
+		'Restoring virtual environment executable permissions...',
+		'Remote file deployment complete.'
+	];
+	let previousMilestone = -1;
+	for ( const milestone of deploymentMilestones ) {
+		const currentMilestone = deploymentOutput.indexOf( milestone );
+		assert.ok( currentMilestone > previousMilestone, `missing or out-of-order milestone: ${ milestone }` );
+		previousMilestone = currentMilestone;
+	}
 
 	const read = ( name ) => fs.readFileSync( path.join( home, name ), 'utf8' );
 	assert.equal( read( '.kube/tracked' ), 'tracked replacement' );

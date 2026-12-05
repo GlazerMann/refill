@@ -159,7 +159,7 @@ function secureKeyIfNeeded( creds ) {
 	creds.TOOLFORGE_SSH_KEY_PATH = copy;
 }
 
-function remote( creds, remoteCommand, stdinSource ) {
+function remote( creds, remoteCommand, stdinSource, archiveSize ) {
 	return new Promise( ( resolve, reject ) => {
 		const sshArgs = [
 			'-i', creds.TOOLFORGE_SSH_KEY_PATH,
@@ -170,14 +170,41 @@ function remote( creds, remoteCommand, stdinSource ) {
 		];
 		console.log( `> ssh ${ sshArgs.join( ' ' ) }` );
 		const ssh = spawn( 'ssh', sshArgs, { env: sshEnv, stdio: [ 'pipe', 'inherit', 'inherit' ] } );
+		const heartbeat = setInterval( () => {
+			console.log( 'Toolforge deployment is still in progress...' );
+		}, 20000 );
+		let bytesSent = 0;
+		let lastReportedPercent = 0;
+		stdinSource.on( 'data', ( chunk ) => {
+			bytesSent += chunk.length;
+			const percent = archiveSize ? Math.floor( bytesSent * 100 / archiveSize ) : 100;
+			if ( percent >= lastReportedPercent + 10 || bytesSent >= archiveSize ) {
+				console.log( `Sending deployment archive to Toolforge: ${ Math.min( percent, 100 ) }%` );
+				lastReportedPercent = percent;
+			}
+		} );
 		stdinSource.on( 'error', ( error ) => {
+			clearInterval( heartbeat );
 			ssh.kill();
 			reject( error );
 		} );
-		ssh.stdin.on( 'error', reject );
+		ssh.stdin.on( 'error', ( error ) => {
+			clearInterval( heartbeat );
+			reject( error );
+		} );
 		stdinSource.pipe( ssh.stdin );
-		ssh.on( 'error', reject );
-		ssh.on( 'close', ( code ) => code === 0 ? resolve() : reject( new Error( `ssh exited with code ${ code }` ) ) );
+		ssh.on( 'error', ( error ) => {
+			clearInterval( heartbeat );
+			reject( error );
+		} );
+		ssh.on( 'close', ( code ) => {
+			clearInterval( heartbeat );
+			if ( code === 0 ) {
+				resolve();
+			} else {
+				reject( new Error( `ssh exited with code ${ code }` ) );
+			}
+		} );
 	} );
 }
 
@@ -228,10 +255,14 @@ function deploymentCommand() {
 	return [
 		'cd ~',
 		'[ "$PWD" != / ]',
+		'echo "Removing existing unprotected files..."',
 		`find . -mindepth 1 -maxdepth 1 ${ exclusions } -exec rm -rf -- {} +`,
+		'echo "Extracting deployment archive..."',
 		'tar -xf -',
 		// Windows tar loses executable permissions; restore them for virtualenv commands after upload.
-		'if [ -d www/python/venv/bin ]; then find www/python/venv/bin -maxdepth 1 -type f ! -name "activate*" -exec chmod a+x -- {} +; fi'
+		'echo "Restoring virtual environment executable permissions..."',
+		'if [ -d www/python/venv/bin ]; then find www/python/venv/bin -maxdepth 1 -type f ! -name "activate*" -exec chmod a+x -- {} +; fi',
+		'echo "Remote file deployment complete."'
 	].join( ' && ' );
 }
 
@@ -299,8 +330,10 @@ async function main() {
 			return;
 		}
 		await setupPassphrase();
+		console.log( 'SSH passphrase captured. Preparing the Toolforge connection.' );
 		secureKeyIfNeeded( creds );
-		await remote( creds, deploymentCommand(), fs.createReadStream( archivePath ) );
+		console.log( 'Connecting to Toolforge and streaming the deployment archive.' );
+		await remote( creds, deploymentCommand(), fs.createReadStream( archivePath ), fs.statSync( archivePath ).size );
 		console.log( '\nBack-end files uploaded.' );
 	} finally {
 		if ( askpass ) {
