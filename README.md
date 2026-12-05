@@ -53,3 +53,15 @@ TODO
     * https://toolsadmin.wikimedia.org/tools/id/refill-tnt
 
 There is documentation for developers scattered in several different places. We are working on consolidating the most important and up-to-date info from these docs into this one README file.
+
+## History
+
+- Original author was Zhaofeng Li.
+- Maintainers over the years have been Curb Safe Charmer, TheresNoTime, and Novem Linguae.
+- Front end
+    - Begins in 2014 in the git `labs-stable` branch.
+    - Was originally PHP and Twig as the front end
+    - Vue got added as an experimental second front end
+    - Switched to Vue exclusively to reduce maintenance burden in the 2020s at some point.
+- Back end
+    - Begins in 2019 in the `master` branch.

@@ -90,3 +90,30 @@ There are also external requests that do not use a fixed API endpoint:
 `Download` fetches the citation's own URL (`{citation.url}`) to inspect its
 HTML, and Pywikibot uses the supplied wiki family and language code to resolve
 the wiki API endpoint before fetching the requested page.
+
+#### Redis results and the scheduler
+
+The backend has always used Redis as both the Celery broker and the result
+backend. The initial public commit (2019-01-10) already sets
+`result_backend = 'redis://localhost'`, and no commit on any branch has used a
+database backend.
+
+Redis garbage-collects results automatically. Celery sets a TTL on each result
+key equal to `result_expires`, which defaults to 1 day. ReFill does not
+override it. A result lives about 24 hours after the job finishes. Queued
+messages that no worker has picked up are not expired.
+
+The production `refill-api-scheduler` deployment runs `celery beat`, but it
+is not needed:
+
+- Production's `result_backend` is `redis://tools-redis/11`, so Redis expires
+  results itself.
+- There is no `beat_schedule`, `crontab`, `periodic_task` or `backend_cleanup`
+  anywhere in the backend code or config, so beat has nothing to send.
+- The README's old advice to run `celery beat` applies only to database
+  backends, which ReFill has never used.
+
+The scheduler is being deleted. The `novem-test` deploy script already runs
+without one. Its `scheduler.sh` and deployment definition appear in git only as
+copies of what was deployed to production. The reason it was created is
+unknown; it was probably boilerplate deployed alongside the worker.
