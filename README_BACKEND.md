@@ -33,8 +33,8 @@ docker compose run --rm refill-api bash -c 'set -eu; venv=/data/project/refill-a
 The requirements file was exported from `Pipfile.lock`, with additional Python
 3.7-only dependency pins matching the production snapshot. The `Pipfile`
 itself specifies Python 3.8, so do not run `pipenv sync` against it for this
-Python 3.7 build. The root `requirements.txt` is an older, different set of
-versions. Preserve the Python 3.7 pins when regenerating the requirements.
+Python 3.7 build. Preserve the Python 3.7 pins when regenerating the
+requirements.
 
 The environment uses copied interpreters and omits the redundant `lib64`
 symlink so it can be archived on Windows. The deploy script restores executable
