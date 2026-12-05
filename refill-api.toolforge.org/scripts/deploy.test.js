@@ -6,7 +6,7 @@ const os = require( 'node:os' );
 const path = require( 'node:path' );
 const { spawnSync } = require( 'node:child_process' );
 const { test } = require( 'node:test' );
-const { createArchive, deploymentCommand } = require( './deploy.js' );
+const { buildPythonDependencies, createArchive, deploymentCommand } = require( './deploy.js' );
 
 function run( command, args, options = {} ) {
 	const result = spawnSync( command, args, { encoding: 'utf8', ...options } );
@@ -91,4 +91,47 @@ test( 'archive creation fails if tracked files cannot be determined', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-test-' ) );
 	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
 	assert.throws( () => createArchive( temp, path.join( temp, 'deploy.tar' ) ), /Could not list tracked files/ );
+} );
+
+test( 'builds a Python 3.7 virtual environment with Docker before replacing the old one', ( t ) => {
+	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-test-' ) );
+	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
+	const pythonDir = path.join( temp, 'www', 'python' );
+	const venv = path.join( pythonDir, 'venv' );
+	const dockerCalls = [];
+	write( temp, 'www/python/venv/old-file', 'old environment' );
+
+	buildPythonDependencies( pythonDir, ( args ) => {
+		dockerCalls.push( args );
+		if ( args[ 1 ] === 'run' ) {
+			write( temp, 'www/python/venv/new-file', 'new environment' );
+		}
+	} );
+
+	assert.deepEqual( dockerCalls[ 0 ], [ 'compose', 'build', 'refill-api' ] );
+	assert.deepEqual( dockerCalls[ 1 ].slice( 0, 5 ), [ 'compose', 'run', '--rm', 'refill-api', 'bash' ] );
+	assert.match( dockerCalls[ 1 ][ 6 ], /python3\.7 -m venv --copies/ );
+	assert.match( dockerCalls[ 1 ][ 6 ], /pip install -r \/data\/project\/refill-api\/www\/python\/src\/requirements\.txt/ );
+	assert.equal( fs.existsSync( path.join( venv, 'old-file' ) ), false );
+	assert.equal( fs.readFileSync( path.join( venv, 'new-file' ), 'utf8' ), 'new environment' );
+	assert.equal( fs.existsSync( path.join( pythonDir, `.venv-backup-${ process.pid }` ) ), false );
+} );
+
+test( 'restores the previous Python environment if Docker setup fails', ( t ) => {
+	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-test-' ) );
+	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
+	const pythonDir = path.join( temp, 'www', 'python' );
+	const venv = path.join( pythonDir, 'venv' );
+	write( temp, 'www/python/venv/old-file', 'old environment' );
+
+	assert.throws( () => buildPythonDependencies( pythonDir, ( args ) => {
+		if ( args[ 1 ] === 'run' ) {
+			write( temp, 'www/python/venv/partial-file', 'partial environment' );
+			throw new Error( 'Docker setup failed' );
+		}
+	} ), /Docker setup failed/ );
+
+	assert.equal( fs.readFileSync( path.join( venv, 'old-file' ), 'utf8' ), 'old environment' );
+	assert.equal( fs.existsSync( path.join( venv, 'partial-file' ) ), false );
+	assert.equal( fs.existsSync( path.join( pythonDir, `.venv-backup-${ process.pid }` ) ), false );
 } );

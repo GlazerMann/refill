@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /*
  * Deploys the ReFill back end to Toolforge:
- *   1. SSH into login.toolforge.org and `become` the tool account
- *   2. Delete the contents of the home directory except the protected paths
- *   3. Upload the local refill-api.toolforge.org directory into the home directory
+ *   1. Build the Python 3.7 virtual environment with Docker
+ *   2. SSH into login.toolforge.org and `become` the tool account
+ *   3. Delete the contents of the home directory except the protected paths
+ *   4. Upload the local refill-api.toolforge.org directory into the home directory
  *
  * Usage: node scripts/deploy.js [--dry-run]
  *
- * Requires Node 18+, Git, the OpenSSH client (ssh), and tar on your PATH.
+ * Requires Node 18+, Git, Docker Compose, the OpenSSH client (ssh), and tar on your PATH.
  * Credentials are read from scripts/credentials.txt (copy scripts/credentials.example.txt).
  * See https://wikitech.wikimedia.org/wiki/Help:Toolforge/Quickstart#Log_in_to_Toolforge
  */
@@ -234,11 +235,63 @@ function deploymentCommand() {
 	].join( ' && ' );
 }
 
+function runDocker( dockerArgs ) {
+	console.log( `> docker ${ dockerArgs.join( ' ' ) }` );
+	const result = spawnSync( 'docker', dockerArgs, { cwd: apiDir, stdio: 'inherit' } );
+	if ( result.error || result.status !== 0 ) {
+		const detail = result.error ? result.error.message : `exit code ${ result.status }`;
+		fail( `Docker command failed: docker ${ dockerArgs.join( ' ' ) } (${ detail }).` );
+	}
+}
+
+function buildPythonDependencies( pythonDir = path.join( apiDir, 'www', 'python' ), runDockerCommand = runDocker ) {
+	const venvPath = path.join( pythonDir, 'venv' );
+	const backupPath = path.join( pythonDir, `.venv-backup-${ process.pid }` );
+	let backedUpVenv = false;
+
+	if ( fs.existsSync( backupPath ) ) {
+		fail( `Temporary virtual environment backup already exists: ${ backupPath }` );
+	}
+	if ( fs.existsSync( venvPath ) ) {
+		fs.renameSync( venvPath, backupPath );
+		backedUpVenv = true;
+	}
+
+	try {
+		runDockerCommand( [ 'compose', 'build', 'refill-api' ] );
+		runDockerCommand( [
+			'compose', 'run', '--rm', 'refill-api', 'bash', '-c',
+			'set -eu; venv=/data/project/refill-api/www/python/venv; ' +
+			'if [ -e "$venv" ]; then echo "Remove or move the existing www/python/venv before rebuilding." >&2; exit 1; fi; ' +
+			'python3.7 -m venv --copies "$venv"; rm "$venv/lib64"; ' +
+			'"$venv/bin/python" -m pip install -r /data/project/refill-api/www/python/src/requirements.txt; ' +
+			'"$venv/bin/python" -m pip check; "$venv/bin/celery" --version'
+		] );
+	} catch ( error ) {
+		try {
+			fs.rmSync( venvPath, { recursive: true, force: true } );
+			if ( backedUpVenv ) {
+				fs.renameSync( backupPath, venvPath );
+			}
+		} catch ( restoreError ) {
+			throw new Error( `${ error.message }; failed to restore the previous virtual environment: ${ restoreError.message }`, { cause: error } );
+		}
+		throw error;
+	}
+
+	if ( backedUpVenv ) {
+		fs.rmSync( backupPath, { recursive: true, force: true } );
+	}
+}
+
 async function main() {
 	const creds = loadCredentials();
 	const archiveDir = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-' ) );
 	try {
 		const archivePath = path.join( archiveDir, 'deploy.tar' );
+		if ( !dryRun ) {
+			buildPythonDependencies();
+		}
 		createArchive( apiDir, archivePath );
 		console.warn( 'Warning: the upload includes ignored files, including scripts/credentials.txt. Toolforge files may be publicly readable.' );
 		if ( dryRun ) {
@@ -267,4 +320,4 @@ if ( require.main === module ) {
 	} );
 }
 
-module.exports = { archiveEntries, createArchive, deploymentCommand };
+module.exports = { archiveEntries, buildPythonDependencies, createArchive, deploymentCommand };

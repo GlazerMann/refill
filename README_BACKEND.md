@@ -34,8 +34,9 @@ versions. Preserve the Python 3.7 pins when regenerating the requirements.
 The environment uses copied interpreters and omits the redundant `lib64`
 symlink so it can be archived on Windows. The deploy script restores executable
 permissions on its commands after upload. The environment is ignored by Git
-but included in deployment. To rebuild after a successful or failed build,
-first move or remove the existing `www/python/venv`.
+but included in deployment. When running the Docker commands manually, move or
+remove an existing `www/python/venv` before rebuilding; the deploy script does
+this automatically.
 
 ### How to deploy
 
@@ -48,10 +49,12 @@ node scripts/deploy.js
 ```
 
 The deployment script replaces the tool's unprotected home-directory files,
-including the Python environment. Docker is only needed locally; Toolforge
-starts the uploaded application with its Python 3.7 webservice.
-
-TODO - build dependencies using docker automatically (without the user having to manually do it before running the deploy script)
+including the Python environment. Before creating the upload archive or
+connecting to Toolforge, it runs the Docker build and Python 3.7 environment
+installation commands described above. An existing local `www/python/venv` is
+temporarily moved aside during the rebuild, restored if the Docker step fails,
+and replaced by the newly built environment on success. Docker with Compose is
+therefore required for a normal deployment; `--dry-run` skips the Docker build.
 
 TODO - need to run restart.sh, which restarts the celery workers
 
