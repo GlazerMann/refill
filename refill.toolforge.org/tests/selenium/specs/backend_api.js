@@ -57,7 +57,7 @@ async function waitForTaskResult( task ) {
 		return response.status === HTTP_STATUS_OK &&
 			[ 'SUCCESS', 'FAILURE', 'REVOKED' ].includes( response.data.state );
 	}, {
-		timeout: 90000,
+		timeout: 20000,
 		interval: 1000,
 		timeoutMsg: 'expected the submitted job to reach a terminal state'
 	} );
