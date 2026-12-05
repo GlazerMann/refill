@@ -266,18 +266,23 @@ function deploymentCommand() {
 	].join( ' && ' );
 }
 
-function runDocker( dockerArgs ) {
+function runDocker( dockerArgs, toolName ) {
 	console.log( `> docker ${ dockerArgs.join( ' ' ) }` );
-	const result = spawnSync( 'docker', dockerArgs, { cwd: apiDir, stdio: 'inherit' } );
+	const result = spawnSync( 'docker', dockerArgs, {
+		cwd: apiDir,
+		stdio: 'inherit',
+		env: { ...process.env, TOOLFORGE_TOOL_NAME: toolName }
+	} );
 	if ( result.error || result.status !== 0 ) {
 		const detail = result.error ? result.error.message : `exit code ${ result.status }`;
 		fail( `Docker command failed: docker ${ dockerArgs.join( ' ' ) } (${ detail }).` );
 	}
 }
 
-function buildPythonDependencies( pythonDir = path.join( apiDir, 'www', 'python' ), runDockerCommand = runDocker ) {
+function buildPythonDependencies( toolName, pythonDir = path.join( apiDir, 'www', 'python' ), runDockerCommand = runDocker ) {
 	const venvPath = path.join( pythonDir, 'venv' );
 	const backupPath = path.join( pythonDir, `.venv-backup-${ process.pid }` );
+	const projectPath = `/data/project/${ toolName }`;
 	let backedUpVenv = false;
 
 	if ( fs.existsSync( backupPath ) ) {
@@ -289,15 +294,16 @@ function buildPythonDependencies( pythonDir = path.join( apiDir, 'www', 'python'
 	}
 
 	try {
-		runDockerCommand( [ 'compose', 'build', 'refill-api' ] );
+		runDockerCommand( [ 'compose', 'build', 'refill-api' ], toolName );
+		console.log( `Building the Python 3.7 environment for Toolforge tool "${ toolName }"...` );
 		runDockerCommand( [
 			'compose', 'run', '--rm', 'refill-api', 'bash', '-c',
-			'set -eu; venv=/data/project/refill-api/www/python/venv; ' +
+			`set -eu; venv=${ projectPath }/www/python/venv; ` +
 			'if [ -e "$venv" ]; then echo "Remove or move the existing www/python/venv before rebuilding." >&2; exit 1; fi; ' +
 			'python3.7 -m venv --copies "$venv"; rm "$venv/lib64"; ' +
-			'"$venv/bin/python" -m pip install -r /data/project/refill-api/www/python/src/requirements.txt; ' +
+			`"$venv/bin/python" -m pip install -r ${ projectPath }/www/python/src/requirements.txt; ` +
 			'"$venv/bin/python" -m pip check; "$venv/bin/celery" --version'
-		] );
+		], toolName );
 	} catch ( error ) {
 		try {
 			fs.rmSync( venvPath, { recursive: true, force: true } );
@@ -321,7 +327,7 @@ async function main() {
 	try {
 		const archivePath = path.join( archiveDir, 'deploy.tar' );
 		if ( !dryRun ) {
-			buildPythonDependencies();
+			buildPythonDependencies( creds.TOOLFORGE_TOOL_NAME );
 		}
 		createArchive( apiDir, archivePath );
 		console.warn( 'Warning: the upload includes ignored files, including scripts/credentials.txt. Toolforge files may be publicly readable.' );

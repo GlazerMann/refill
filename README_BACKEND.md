@@ -13,11 +13,15 @@ See [README_BACKEND_ARCHITECTURE.md](README_BACKEND_ARCHITECTURE.md)
 ### Build Python dependencies for deployment
 
 The local Docker image uses the Toolforge Python 3.7 webservice image. The
-repository is mounted at the same path as the tool's production home, so
-Python writes the virtual environment directly to `www/python/venv` and its
-libraries to `www/python/venv/lib/python3.7/site-packages`.
+repository is mounted at the same path as the selected Toolforge tool's home,
+so Python writes the virtual environment directly to `www/python/venv` and its
+libraries to `www/python/venv/lib/python3.7/site-packages`. The deployment
+script passes `TOOLFORGE_TOOL_NAME` from its credentials into Docker Compose.
+This matters because venv activation and executable scripts contain absolute
+paths: a `novem-test` deployment must be built under
+`/data/project/novem-test`, not `/data/project/refill-api`.
 
-From the repository root, run:
+To manually build for the production tool from the repository root, run:
 
 ```powershell
 cd refill-api.toolforge.org
@@ -55,6 +59,8 @@ installation commands described above. An existing local `www/python/venv` is
 temporarily moved aside during the rebuild, restored if the Docker step fails,
 and replaced by the newly built environment on success. Docker with Compose is
 therefore required for a normal deployment; `--dry-run` skips the Docker build.
+The deployment tool name determines the Docker mount and venv paths, so the
+generated absolute paths remain valid when deploying to `novem-test`.
 
 TODO - need to run restart.sh, which restarts the celery workers
 

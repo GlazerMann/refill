@@ -4,7 +4,8 @@ services:
     image: refill-python37
     platform: linux/amd64
     build: .
+    working_dir: /data/project/${TOOLFORGE_TOOL_NAME:-refill-api}
     stdin_open: true
     tty: true
     volumes:
-      - .:/data/project/refill-api
+      - .:/data/project/${TOOLFORGE_TOOL_NAME:-refill-api}

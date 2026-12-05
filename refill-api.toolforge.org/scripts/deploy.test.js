@@ -113,17 +113,19 @@ test( 'builds a Python 3.7 virtual environment with Docker before replacing the 
 	const dockerCalls = [];
 	write( temp, 'www/python/venv/old-file', 'old environment' );
 
-	buildPythonDependencies( pythonDir, ( args ) => {
-		dockerCalls.push( args );
+	buildPythonDependencies( 'novem-test', pythonDir, ( args, toolName ) => {
+		dockerCalls.push( { args, toolName } );
 		if ( args[ 1 ] === 'run' ) {
 			write( temp, 'www/python/venv/new-file', 'new environment' );
 		}
 	} );
 
-	assert.deepEqual( dockerCalls[ 0 ], [ 'compose', 'build', 'refill-api' ] );
-	assert.deepEqual( dockerCalls[ 1 ].slice( 0, 5 ), [ 'compose', 'run', '--rm', 'refill-api', 'bash' ] );
-	assert.match( dockerCalls[ 1 ][ 6 ], /python3\.7 -m venv --copies/ );
-	assert.match( dockerCalls[ 1 ][ 6 ], /pip install -r \/data\/project\/refill-api\/www\/python\/src\/requirements\.txt/ );
+	assert.deepEqual( dockerCalls[ 0 ].args, [ 'compose', 'build', 'refill-api' ] );
+	assert.deepEqual( dockerCalls[ 1 ].args.slice( 0, 5 ), [ 'compose', 'run', '--rm', 'refill-api', 'bash' ] );
+	assert.ok( dockerCalls.every( ( call ) => call.toolName === 'novem-test' ) );
+	assert.match( dockerCalls[ 1 ].args[ 6 ], /venv=\/data\/project\/novem-test\/www\/python\/venv/ );
+	assert.match( dockerCalls[ 1 ].args[ 6 ], /python3\.7 -m venv --copies/ );
+	assert.match( dockerCalls[ 1 ].args[ 6 ], /pip install -r \/data\/project\/novem-test\/www\/python\/src\/requirements\.txt/ );
 	assert.equal( fs.existsSync( path.join( venv, 'old-file' ) ), false );
 	assert.equal( fs.readFileSync( path.join( venv, 'new-file' ), 'utf8' ), 'new environment' );
 	assert.equal( fs.existsSync( path.join( pythonDir, `.venv-backup-${ process.pid }` ) ), false );
@@ -136,7 +138,7 @@ test( 'restores the previous Python environment if Docker setup fails', ( t ) =>
 	const venv = path.join( pythonDir, 'venv' );
 	write( temp, 'www/python/venv/old-file', 'old environment' );
 
-	assert.throws( () => buildPythonDependencies( pythonDir, ( args ) => {
+	assert.throws( () => buildPythonDependencies( 'novem-test', pythonDir, ( args ) => {
 		if ( args[ 1 ] === 'run' ) {
 			write( temp, 'www/python/venv/partial-file', 'partial environment' );
 			throw new Error( 'Docker setup failed' );
