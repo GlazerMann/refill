@@ -71,180 +71,186 @@ function createBackendApiSuite( backendUrl ) {
 	describe( 'Backend API pages and jobs: ' + backendUrl, function () {
 		this.timeout( 120000 );
 
-		it( 'loads the API index page', async () => {
-			await browser.url( backendUrl + '/' );
+		describe( 'Static pages', () => {
+			it( 'loads the API index page', async () => {
+				await browser.url( backendUrl + '/' );
 
-			const swaggerUi = await $( '#swagger-ui' );
-			await swaggerUi.waitForExist();
-			const response = await requestApi( '/' );
-			await expect( response.status ).toBe( HTTP_STATUS_OK );
-		} );
-
-		it( 'recognizes the POST-only /fixWikipage route', async () => {
-			await browser.url( backendUrl + '/fixWikipage' );
-			const response = await requestApi( '/fixWikipage' );
-			await expect( response.status ).toBe( HTTP_STATUS_METHOD_NOT_ALLOWED );
-		} );
-
-		it( 'enqueues a page-fixing job from custom wikicode', async () => {
-			await browser.url( backendUrl + '/' );
-
-			const wikicode = [
-				'Selenium backend API integration test.',
-				'<ref name="selenium-example">[https://example.com/ Example Domain]</ref>',
-				'<ref name="selenium-example-duplicate">[https://example.com/ Example Domain]</ref>',
-				'<ref>{{cite journal|doi=10.1038/nature12373}}</ref>',
-				'[https://example.com/]',
-				'{{Reflist}}'
-			].join( '\n' );
-			const response = await requestApi( '/fixWikipage', 'POST', {
-				page: 'Main Page',
-				code: 'en',
-				fam: 'wikipedia',
-				wikicode,
-				preferences: {
-					dateFormat: { en: 'mdy' },
-					addAccessDates: false
-				}
+				const swaggerUi = await $( '#swagger-ui' );
+				await swaggerUi.waitForExist();
+				const response = await requestApi( '/' );
+				await expect( response.status ).toBe( HTTP_STATUS_OK );
 			} );
 
-			await expect( response.status ).toBe( HTTP_STATUS_ACCEPTED );
-			await expect( response.data.taskName ).toBe( 'fixWikipage' );
-			await expect( response.data.taskId ).toBeTruthy();
-			submittedTask = response.data;
-		} );
+			it( 'loads the Swagger JSON specification', async () => {
+				await browser.url( backendUrl + '/swagger.json' );
 
-		it( 'streams updates for the submitted job', async () => {
-			await browser.url( backendUrl + '/' );
-			await browser.setTimeout( { script: 60000 } );
-
-			const response = await requestStatusStream(
-				'/statusStream/' + submittedTask.taskName + '/' + submittedTask.taskId
-			);
-			await expect( response.status ).toBe( HTTP_STATUS_OK );
-			await expect( response.updates.length ).toBeGreaterThan( 0 );
-			await expect( response.updates.some( ( update ) => update.state ) ).toBe( true );
-			await expect( response.updates[ response.updates.length - 1 ].flag ).toBe( 'END' );
-		} );
-
-		it( 'returns the completed result for the submitted job', async () => {
-			await browser.url( backendUrl + '/' );
-
-			const response = await waitForTaskResult( submittedTask );
-
-			await expect( response.status ).toBe( HTTP_STATUS_OK );
-			await expect( response.data.state ).toBe( 'SUCCESS' );
-			await expect( response.data.info.overall.totalTransforms ).toBe( 4 );
-			await expect( response.data.info.changes.length ).toBeGreaterThan( 0 );
-			await expect( response.data.info.wikicode ).toContain( 'Selenium backend API integration test.' );
-			await expect( response.data.info.wikicode ).toContain( '{{Cite web|' );
-			await expect( response.data.info.wikicode ).toContain( '<ref name="selenium-example"/>' );
-			await expect( response.data.info.wikicode ).toContain( '[https://example.com/ Example Domain]' );
-		} );
-
-		it( 'fetches and processes a page when no wikicode is supplied', async () => {
-			await browser.url( backendUrl + '/' );
-
-			const submission = await requestApi( '/fixWikipage', 'POST', {
-				page: 'Test',
-				code: 'en',
-				fam: 'wikipedia',
-				preferences: {
-					dateFormat: { en: 'mdy' },
-					addAccessDates: false
-				}
+				const response = await requestApi( '/swagger.json' );
+				await expect( response.status ).toBe( HTTP_STATUS_OK );
+				await expect( response.data.paths ).toHaveProperty( '/fixWikipage' );
 			} );
 
-			await expect( submission.status ).toBe( HTTP_STATUS_ACCEPTED );
-			await expect( submission.data.taskName ).toBe( 'fixWikipage' );
-			const response = await waitForTaskResult( submission.data );
+			it( 'loads a Swagger UI CSS asset', async () => {
+				await browser.url( backendUrl + '/swaggerui/swagger-ui.css' );
 
-			await expect( response.status ).toBe( HTTP_STATUS_OK );
-			await expect( response.data.state ).toBe( 'SUCCESS' );
-			await expect( response.data.info.wikipage.page ).toBe( 'Test' );
-			await expect( response.data.info.origWikicode.length ).toBeGreaterThan( 0 );
-			await expect( response.data.info.wikicode.length ).toBeGreaterThan( 0 );
-		} );
-
-		it( 'converts complex wikicode and reports one citation error', async () => {
-			await browser.url( backendUrl + '/' );
-
-			const wikicode = [
-				'Test 1.',
-				'',
-				'<ref>https://apnews.com/article/trump-press-secretary-un-mike-waltz-65505a7128b82541f350eb46179e995c</ref>',
-				'',
-				'<ref>https://www.theguardian.com/world/2026/dec/05/iran-reopen-strait-of-hormuz-us-accepts-nuclear-rights-says-un-secretary-general</ref>',
-				'',
-				'<ref>https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786</ref>',
-				'',
-				'<ref>https://pubmed.ncbi.nlm.nih.gov/33400058/</ref>',
-				'',
-				'Test 2.',
-				'',
-				'== References ==',
-				'{{Reflist}}'
-			].join( '\n' );
-			const expectedWikicode = [
-				'Test 1.',
-				'',
-				'<ref>https://apnews.com/article/trump-press-secretary-un-mike-waltz-65505a7128b82541f350eb46179e995c</ref>',
-				'',
-				'<ref>{{Cite web|url=https://www.theguardian.com/world/2026/dec/05/iran-reopen-strait-of-hormuz-us-accepts-nuclear-rights-says-un-secretary-general|title=Iran may reopen strait of Hormuz if US accepts its nuclear rights, says UN secretary general &#124; US-Israel war on Iran &#124; The Guardian|accessdate=December 5, 2026}}</ref>',
-				'',
-				'<ref>{{Cite web|url=https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786|title=Nvidia’s board faces new threat from Congress|website=POLITICO|accessdate=December 5, 2026}}</ref>',
-				'',
-				'<ref>{{Cite journal|url=https://pubmed.ncbi.nlm.nih.gov/33400058|title=Recent Developments on Therapeutic and Diagnostic Approaches for COVID-19|first1=Joydeb|last1=Majumder|first2=Tamara|last2=Minko|date=January 5, 2021|journal=The AAPS journal|volume=23|issue=1|pages=14|accessdate=December 5, 2026|via=PubMed|doi=10.1208/s12248-020-00532-2|pmid=33400058|pmc=7784226}}</ref>',
-				'',
-				'Test 2.',
-				'',
-				'== References ==',
-				'{{Reflist}}'
-			].join( '\n' );
-			const submission = await requestApi( '/fixWikipage', 'POST', {
-				page: 'Test',
-				code: 'en',
-				fam: 'wikipedia',
-				wikicode,
-				preferences: {
-					dateFormat: { en: 'mdy' },
-					addAccessDates: true
-				}
+				const response = await requestApi( '/swaggerui/swagger-ui.css' );
+				await expect( response.status ).toBe( HTTP_STATUS_OK );
+				await expect( response.contentType ).toContain( 'text/css' );
 			} );
 
-			await expect( submission.status ).toBe( HTTP_STATUS_ACCEPTED );
-			const response = await waitForTaskResult( submission.data );
+			it( 'loads the sandbox page', async () => {
+				await browser.url( backendUrl + '/sandbox' );
 
-			await expect( response.status ).toBe( HTTP_STATUS_OK );
-			await expect( response.data.state ).toBe( 'SUCCESS' );
-			await expect( response.data.info.wikicode ).toBe( expectedWikicode );
-			await expect( response.data.info.changes.length ).toBe( 3 );
-			await expect( response.data.info.errors.length ).toBe( 1 );
+				const heading = await $( 'h1' );
+				await expect( heading ).toHaveText( 'Sandbox' );
+				const response = await requestApi( '/sandbox' );
+				await expect( response.status ).toBe( HTTP_STATUS_OK );
+			} );
 		} );
 
-		it( 'loads the Swagger JSON specification', async () => {
-			await browser.url( backendUrl + '/swagger.json' );
+		describe( 'API routes (python, flask, no celery)', function () {
+			it( 'recognizes the POST-only /fixWikipage route', async () => {
+				await browser.url( backendUrl + '/fixWikipage' );
+				const response = await requestApi( '/fixWikipage' );
+				await expect( response.status ).toBe( HTTP_STATUS_METHOD_NOT_ALLOWED );
+			} );
 
-			const response = await requestApi( '/swagger.json' );
-			await expect( response.status ).toBe( HTTP_STATUS_OK );
-			await expect( response.data.paths ).toHaveProperty( '/fixWikipage' );
+			it( 'enqueues a page-fixing job from custom wikicode', async () => {
+				await browser.url( backendUrl + '/' );
+
+				const wikicode = [
+					'Selenium backend API integration test.',
+					'<ref name="selenium-example">[https://example.com/ Example Domain]</ref>',
+					'<ref name="selenium-example-duplicate">[https://example.com/ Example Domain]</ref>',
+					'<ref>{{cite journal|doi=10.1038/nature12373}}</ref>',
+					'[https://example.com/]',
+					'{{Reflist}}'
+				].join( '\n' );
+				const response = await requestApi( '/fixWikipage', 'POST', {
+					page: 'Main Page',
+					code: 'en',
+					fam: 'wikipedia',
+					wikicode,
+					preferences: {
+						dateFormat: { en: 'mdy' },
+						addAccessDates: false
+					}
+				} );
+
+				await expect( response.status ).toBe( HTTP_STATUS_ACCEPTED );
+				await expect( response.data.taskName ).toBe( 'fixWikipage' );
+				await expect( response.data.taskId ).toBeTruthy();
+				submittedTask = response.data;
+			} );
+
+			it( 'streams updates for the submitted job', async () => {
+				await browser.url( backendUrl + '/' );
+				await browser.setTimeout( { script: 60000 } );
+
+				const response = await requestStatusStream(
+					'/statusStream/' + submittedTask.taskName + '/' + submittedTask.taskId
+				);
+				await expect( response.status ).toBe( HTTP_STATUS_OK );
+				await expect( response.updates.length ).toBeGreaterThan( 0 );
+				await expect( response.updates.some( ( update ) => update.state ) ).toBe( true );
+				await expect( response.updates[ response.updates.length - 1 ].flag ).toBe( 'END' );
+			} );
 		} );
 
-		it( 'loads a Swagger UI CSS asset', async () => {
-			await browser.url( backendUrl + '/swaggerui/swagger-ui.css' );
+		describe( 'Celery-backed job processing', function () {
+			it( 'returns the completed result for the submitted job', async () => {
+				await browser.url( backendUrl + '/' );
 
-			const response = await requestApi( '/swaggerui/swagger-ui.css' );
-			await expect( response.status ).toBe( HTTP_STATUS_OK );
-			await expect( response.contentType ).toContain( 'text/css' );
-		} );
+				const response = await waitForTaskResult( submittedTask );
 
-		it( 'loads the sandbox page', async () => {
-			await browser.url( backendUrl + '/sandbox' );
+				await expect( response.status ).toBe( HTTP_STATUS_OK );
+				await expect( response.data.state ).toBe( 'SUCCESS' );
+				await expect( response.data.info.overall.totalTransforms ).toBe( 4 );
+				await expect( response.data.info.changes.length ).toBeGreaterThan( 0 );
+				await expect( response.data.info.wikicode ).toContain( 'Selenium backend API integration test.' );
+				await expect( response.data.info.wikicode ).toContain( '{{Cite web|' );
+				await expect( response.data.info.wikicode ).toContain( '<ref name="selenium-example"/>' );
+				await expect( response.data.info.wikicode ).toContain( '[https://example.com/ Example Domain]' );
+			} );
 
-			const heading = await $( 'h1' );
-			await expect( heading ).toHaveText( 'Sandbox' );
-			const response = await requestApi( '/sandbox' );
-			await expect( response.status ).toBe( HTTP_STATUS_OK );
+			it( 'fetches and processes a page when no wikicode is supplied', async () => {
+				await browser.url( backendUrl + '/' );
+
+				const submission = await requestApi( '/fixWikipage', 'POST', {
+					page: 'Test',
+					code: 'en',
+					fam: 'wikipedia',
+					preferences: {
+						dateFormat: { en: 'mdy' },
+						addAccessDates: false
+					}
+				} );
+
+				await expect( submission.status ).toBe( HTTP_STATUS_ACCEPTED );
+				await expect( submission.data.taskName ).toBe( 'fixWikipage' );
+				const response = await waitForTaskResult( submission.data );
+
+				await expect( response.status ).toBe( HTTP_STATUS_OK );
+				await expect( response.data.state ).toBe( 'SUCCESS' );
+				await expect( response.data.info.wikipage.page ).toBe( 'Test' );
+				await expect( response.data.info.origWikicode.length ).toBeGreaterThan( 0 );
+				await expect( response.data.info.wikicode.length ).toBeGreaterThan( 0 );
+			} );
+
+			it( 'converts complex wikicode and reports one citation error', async () => {
+				await browser.url( backendUrl + '/' );
+
+				const wikicode = [
+					'Test 1.',
+					'',
+					'<ref>https://apnews.com/article/trump-press-secretary-un-mike-waltz-65505a7128b82541f350eb46179e995c</ref>',
+					'',
+					'<ref>https://www.theguardian.com/world/2026/dec/05/iran-reopen-strait-of-hormuz-us-accepts-nuclear-rights-says-un-secretary-general</ref>',
+					'',
+					'<ref>https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786</ref>',
+					'',
+					'<ref>https://pubmed.ncbi.nlm.nih.gov/33400058/</ref>',
+					'',
+					'Test 2.',
+					'',
+					'== References ==',
+					'{{Reflist}}'
+				].join( '\n' );
+				const expectedWikicode = [
+					'Test 1.',
+					'',
+					'<ref>https://apnews.com/article/trump-press-secretary-un-mike-waltz-65505a7128b82541f350eb46179e995c</ref>',
+					'',
+					'<ref>{{Cite web|url=https://www.theguardian.com/world/2026/dec/05/iran-reopen-strait-of-hormuz-us-accepts-nuclear-rights-says-un-secretary-general|title=Iran may reopen strait of Hormuz if US accepts its nuclear rights, says UN secretary general &#124; US-Israel war on Iran &#124; The Guardian|accessdate=December 5, 2026}}</ref>',
+					'',
+					'<ref>{{Cite web|url=https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786|title=Nvidia’s board faces new threat from Congress|website=POLITICO|accessdate=December 5, 2026}}</ref>',
+					'',
+					'<ref>{{Cite journal|url=https://pubmed.ncbi.nlm.nih.gov/33400058|title=Recent Developments on Therapeutic and Diagnostic Approaches for COVID-19|first1=Joydeb|last1=Majumder|first2=Tamara|last2=Minko|date=January 5, 2021|journal=The AAPS journal|volume=23|issue=1|pages=14|accessdate=December 5, 2026|via=PubMed|doi=10.1208/s12248-020-00532-2|pmid=33400058|pmc=7784226}}</ref>',
+					'',
+					'Test 2.',
+					'',
+					'== References ==',
+					'{{Reflist}}'
+				].join( '\n' );
+				const submission = await requestApi( '/fixWikipage', 'POST', {
+					page: 'Test',
+					code: 'en',
+					fam: 'wikipedia',
+					wikicode,
+					preferences: {
+						dateFormat: { en: 'mdy' },
+						addAccessDates: true
+					}
+				} );
+
+				await expect( submission.status ).toBe( HTTP_STATUS_ACCEPTED );
+				const response = await waitForTaskResult( submission.data );
+
+				await expect( response.status ).toBe( HTTP_STATUS_OK );
+				await expect( response.data.state ).toBe( 'SUCCESS' );
+				await expect( response.data.info.wikicode ).toBe( expectedWikicode );
+				await expect( response.data.info.changes.length ).toBe( 3 );
+				await expect( response.data.info.errors.length ).toBe( 1 );
+			} );
 		} );
 	} );
 }
