@@ -26,9 +26,9 @@ jobs:
             set -eu
             python3.7 -m venv /tmp/refill-test-env
             /tmp/refill-test-env/bin/python -m pip install -r www/python/src/requirements.txt
-            export PYWIKIBOT_NO_USER_CONFIG=2 PYTHONDONTWRITEBYTECODE=1
+            export PYWIKIBOT_NO_USER_CONFIG=2 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/www/python/src"
             status=0
             /tmp/refill-test-env/bin/python -m unittest discover -s www/python/src -t www/python/src || status=1
-            /tmp/refill-test-env/bin/python -m unittest discover -s tests || status=1
+            /tmp/refill-test-env/bin/python -m unittest discover -s tests -t . || status=1
             exit "$status"
           '

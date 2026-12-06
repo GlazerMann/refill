@@ -1,0 +1,62 @@
+from unittest.mock import Mock, patch
+
+import mwparserfromhell
+from refill.models import Citation
+from refill.transforms import FillRef
+from refill.utils import NoTitleError
+
+from ._helpers import ContextTestCase
+
+
+class TestFillRef(ContextTestCase):
+    def test_formats_citation_and_removes_cleanup_template(self):
+        transform = FillRef(self.context)
+        with patch("refill.transforms.fillref.DefaultChain", []):
+            result = self.apply(
+                transform, "{{bare URLs}} <ref>[https://example.org Example]</ref>"
+            )
+        self.assertNotIn("{{bare URLs}}", result)
+        self.assertIn(
+            "RFLc0LFR{{Cite web|url=https://example.org|title=Example}}", result
+        )
+        changes = self.context.getResult()["changes"]
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(changes[0]["old"], "[https://example.org Example]")
+
+    def test_missing_title_reports_error_and_keeps_cleanup_template(self):
+        transform = FillRef(self.context)
+        with patch("refill.transforms.fillref.DefaultChain", []):
+            result = self.apply(
+                transform, "{{bare URLs}} <ref>https://example.org</ref>"
+            )
+        self.assertIn("{{bare URLs}}", result)
+        self.assertIn("RFLe0LFR", result)
+        self.assertEqual(self.context.errors[0]["type"], "NoTitleError")
+
+    def test_retrieved_citations_are_not_changed(self):
+        transform = FillRef(self.context)
+        with patch("refill.transforms.fillref.DefaultChain", []):
+            result = self.apply(
+                transform, "<ref>Retrieved [https://example.org Example]</ref>"
+            )
+        self.assertEqual(result, "<ref>Retrieved [https://example.org Example]</ref>")
+        self.assertEqual(self.context.changes, [])
+
+    def test_parser_error_is_returned_by_fulfill(self):
+        transform = FillRef(self.context)
+        parser = Mock()
+        parser.apply.side_effect = ValueError("bad data")
+        citation = Citation(url="https://example.org")
+        tag = mwparserfromhell.parse("<ref>https://example.org</ref>").filter_tags()[0]
+        with patch("refill.transforms.fillref.DefaultChain", [parser]):
+            result = transform._fulfill(citation, tag)
+        self.assertFalse(result["successful"])
+        self.assertEqual(str(result["error"]), "bad data")
+
+    def test_fulfill_without_title_returns_no_title_error(self):
+        transform = FillRef(self.context)
+        citation = Citation(url="https://example.org")
+        tag = mwparserfromhell.parse("<ref>https://example.org</ref>").filter_tags()[0]
+        with patch("refill.transforms.fillref.DefaultChain", []):
+            result = transform._fulfill(citation, tag)
+        self.assertIsInstance(result["error"], NoTitleError)
