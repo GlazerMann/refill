@@ -112,8 +112,12 @@ class TestAPI(unittest.TestCase):
                     self.assertEqual(status.status_code, 200)
                     self.assertEqual(status.json, expected)
                     self.assertEqual(stream.json, [expected, {"flag": "END"}])
-                    self.assertNotIn("private diagnostic", status.get_data(as_text=True))
-                    self.assertNotIn("private diagnostic", stream.get_data(as_text=True))
+                    self.assertNotIn(
+                        "private diagnostic", status.get_data(as_text=True)
+                    )
+                    self.assertNotIn(
+                        "private diagnostic", stream.get_data(as_text=True)
+                    )
 
     def test_failure_without_exception_details_remains_serializable(self):
         task = Mock()
