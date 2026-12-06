@@ -15,24 +15,24 @@ See [README_BACKEND_ARCHITECTURE.md](README_BACKEND_ARCHITECTURE.md)
 The local Docker image uses the selected Toolforge Python webservice image. The
 repository is mounted at the same path as the selected Toolforge tool's home,
 so Python writes the virtual environment directly to `www/python/venv` and its
-libraries to `www/python/venv/lib/python3.11/site-packages`. The deployment
+libraries to `www/python/venv/lib/python3.13/site-packages`. The deployment
 script passes `TOOLFORGE_TOOL_NAME` from its credentials into Docker Compose.
 This matters because venv activation and executable scripts contain absolute
 paths: a `novem-test` deployment must be built under
 `/data/project/novem-test`, not `/data/project/refill-api`.
 
-To manually build the current Python 3.11 environment for the production tool
+To manually build the current Python 3.13 environment for the production tool
 from the repository root, run:
 
 ```powershell
 cd refill-api.toolforge.org
 docker compose build refill-api
-docker compose run --rm refill-api bash -c 'set -eu; venv=/data/project/refill-api/www/python/venv; if [ -e "$venv" ]; then echo "Remove or move the existing www/python/venv before rebuilding." >&2; exit 1; fi; python3.11 -m venv --copies "$venv"; rm "$venv/lib64"; "$venv/bin/python" -m pip install -r /data/project/refill-api/www/python/src/requirements.txt; "$venv/bin/python" -m pip check; "$venv/bin/celery" --version'
+docker compose run --rm refill-api bash -c 'set -eu; venv=/data/project/refill-api/www/python/venv; if [ -e "$venv" ]; then echo "Remove or move the existing www/python/venv before rebuilding." >&2; exit 1; fi; python3.13 -m venv --copies "$venv"; rm "$venv/lib64"; "$venv/bin/python" -m pip install -r /data/project/refill-api/www/python/src/requirements.txt; "$venv/bin/python" -m pip check; "$venv/bin/celery" --version'
 ```
 
 The requirements file is exported from `Pipfile.lock` with
 `pipenv requirements`, and both the `Pipfile` and the requirements target
-Python 3.11. To update dependencies, regenerate them in a Python 3.11
+Python 3.13. To update dependencies, regenerate them in a Python 3.13
 environment (for example, in the Docker image) with `pipenv lock` followed by
 `pipenv requirements > requirements.txt`.
 
@@ -45,22 +45,22 @@ this automatically.
 
 ### Testing locally
 
-With Docker and Docker Compose installed, run the same Python 3.11 unit tests
+With Docker and Docker Compose installed, run the same Python 3.13 unit tests
 and linters as CI from the repository root. These commands create temporary
 environments inside containers and do not modify the deployment venv.
 
 ```powershell
 cd refill-api.toolforge.org
 docker compose build refill-api
-docker compose run --rm -T refill-api bash -c 'set -eu; python3.11 -m venv /tmp/refill-test-env; /tmp/refill-test-env/bin/python -m pip install -r www/python/src/requirements.txt; export PYWIKIBOT_NO_USER_CONFIG=2 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/www/python/src"; status=0; /tmp/refill-test-env/bin/python -m unittest discover -s www/python/src -t www/python/src || status=1; /tmp/refill-test-env/bin/python -m unittest discover -s tests -t . || status=1; exit "$status"'
-docker compose run --rm -T refill-api bash -c 'set -eu; python3.11 -m venv /tmp/refill-lint-env; /tmp/refill-lint-env/bin/python -m pip install tox==3.28.0; export PATH="/tmp/refill-lint-env/bin:$PATH"; tox --workdir /tmp/refill-tox -v'
+docker compose run --rm -T refill-api bash -c 'set -eu; python3.13 -m venv /tmp/refill-test-env; /tmp/refill-test-env/bin/python -m pip install -r www/python/src/requirements.txt; export PYWIKIBOT_NO_USER_CONFIG=2 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/www/python/src"; status=0; /tmp/refill-test-env/bin/python -m unittest discover -s www/python/src -t www/python/src || status=1; /tmp/refill-test-env/bin/python -m unittest discover -s tests -t . || status=1; exit "$status"'
+docker compose run --rm -T refill-api bash -c 'set -eu; python3.13 -m venv /tmp/refill-lint-env; /tmp/refill-lint-env/bin/python -m pip install tox==3.28.0; export PATH="/tmp/refill-lint-env/bin:$PATH"; tox --workdir /tmp/refill-tox -v'
 ```
 
 The unit tests do not require a running local API or Redis. Existing test or
 lint failures cause the corresponding command and CI job to fail.
 Backend tests under `tests/` mirror the source package directories; both they
 and the existing tests under `www/python/src/` run in CI.
-Keep the empty `__init__.py` files in the test directories: Python 3.11's
+Keep the empty `__init__.py` files in the test directories: Python 3.13's
 unittest discovery requires them to find the nested tests.
 
 ### How to deploy
@@ -68,7 +68,7 @@ unittest discovery requires them to find the nested tests.
 Copy `refill-api.toolforge.org/scripts/credentials.example.txt` to
 `refill-api.toolforge.org/scripts/credentials.txt` and fill in the SSH
 settings, the desired `TOOLFORGE_TOOL_NAME` (for example `novem-test`),
-`TOOLFORGE_WEBSERVICE_TYPE=python3.11` and a strong `REDIS_PASSWORD`. Keep the
+`TOOLFORGE_WEBSERVICE_TYPE=python3.13` and a strong `REDIS_PASSWORD`. Keep the
 credentials file private; it is excluded from the upload. Then run:
 
 ```
@@ -128,7 +128,7 @@ required for a normal deployment; `--dry-run` skips the build and remote changes
 The tool name determines the Docker mount and venv paths. The selected
 webservice type also selects the worker image, Python executable, and matching
 Toolforge Docker image. The dependencies in `requirements.txt` are pinned for
-Python 3.11, so use a `python3.11` (or newer, after testing) webservice type.
+Python 3.13, so use a `python3.13` webservice type.
 
 ### Isolated novem-test worker (manual setup)
 
@@ -146,15 +146,15 @@ the application, select the test Celery configuration and start its worker:
 
 ```bash
 toolforge envvars create CELERY_CONFIG_MODULE celeryconfig_novem
-webservice python3.11 restart
-toolforge jobs run --image python3.11 --command '/data/project/novem-test/www/python/venv/bin/python -m celery --workdir /data/project/novem-test/www/python/src --config celeryconfig_novem -A refill.tasks worker -Q refill-novem-test --loglevel=INFO' --continuous --emails none refill-worker
+webservice python3.13 restart
+toolforge jobs run --image python3.13 --command '/data/project/novem-test/www/python/venv/bin/python -m celery --workdir /data/project/novem-test/www/python/src --config celeryconfig_novem -A refill.tasks worker -Q refill-novem-test --loglevel=INFO' --continuous --emails none refill-worker
 ```
 
 For a manual file deployment without the automated rebuild, restart the
 webservice and worker:
 
 ```bash
-webservice python3.11 restart
+webservice python3.13 restart
 toolforge jobs restart refill-worker
 ```
 
@@ -171,7 +171,7 @@ production.
 ```
 ssh login.toolforge.org
 become refill-api
-webservice python3.11 start
+webservice python3.13 start
 ./restart.sh
 ```
 
@@ -186,14 +186,14 @@ webservice restart
 
 ### Troubleshooting
 
-#### `webservice status` says stopped, but `webservice python3.11 start` says the job is already running
+#### `webservice status` says stopped, but `webservice python3.13 start` says the job is already running
 
 This has occurred on `novem-test` even though its webservice was running.
 Check the status with the webservice type specified, and inspect the jobs and
 Kubernetes resources as `tools.novem-test`:
 
 ```bash
-webservice python3.11 status
+webservice python3.13 status
 toolforge jobs list
 kubectl get all -o wide
 ```
@@ -202,11 +202,11 @@ In the observed case, the typed status reported the webservice running and
 the `novem-test` deployment and pod were ready. `redis` and `refill-worker`
 are separate jobs; do not delete them to resolve this status mismatch. Check
 that `https://novem-test.toolforge.org/` responds as well. If a restart is
-needed after deployment, use `webservice python3.11 restart`, then check the
+needed after deployment, use `webservice python3.13 restart`, then check the
 typed status and API again.
 
 `webservice restart` without a type requires a `service.template` specifying
-the type; otherwise use `webservice python3.11 restart` for this legacy service.
+the type; otherwise use `webservice python3.13 restart` for this legacy service.
 The reason untyped status returned a
 different result in this case has not been established.
 

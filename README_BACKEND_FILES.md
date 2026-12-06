@@ -13,7 +13,7 @@ This inventory covers every file under `www/python/src/`, including the nested `
 | `celeryconfig_novem.py` | Configures Celery for novem-test's password-protected Redis service and isolated queue. |
 | `Pipfile` | Declares the Python package dependencies and the Pipenv Python version requirement. |
 | `Pipfile.lock` | Records the Pipenv-resolved dependency versions and hashes. |
-| `requirements.txt` | Lists the pinned dependencies used to build the deployed Python 3.11 environment. |
+| `requirements.txt` | Lists the pinned dependencies used to build the deployed Python 3.13 environment. |
 
 ## `refill/` package
 

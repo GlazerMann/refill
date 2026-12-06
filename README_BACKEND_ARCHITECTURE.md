@@ -72,7 +72,7 @@ pins their transitive dependencies for deployment.
 | Babel | Formats dates for the target wiki's language and locale. |
 | PyMongo | Provides a MongoDB client; it is declared in the `Pipfile`, but no direct use appears in this service source. |
 
-The deployed environment is installed from `requirements.txt`, which is exported from `Pipfile.lock` and targets Python 3.11.
+The deployed environment is installed from `requirements.txt`, which is exported from `Pipfile.lock` and targets Python 3.13.
 
 #### Foreign API calls
 

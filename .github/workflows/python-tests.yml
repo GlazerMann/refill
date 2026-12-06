@@ -18,13 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Python 3.11 image
+      - name: Build Python 3.13 image
         run: docker compose build refill-api
       - name: Run unit tests
         run: |
           docker compose run --rm -T refill-api bash -c '
             set -eu
-            python3.11 -m venv /tmp/refill-test-env
+            python3.13 -m venv /tmp/refill-test-env
             /tmp/refill-test-env/bin/python -m pip install -r www/python/src/requirements.txt
             export PYWIKIBOT_NO_USER_CONFIG=2 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/www/python/src"
             status=0

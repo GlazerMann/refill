@@ -30,7 +30,7 @@ spec:
     spec:
       containers:
       - name: celery
-        image: docker-registry.tools.wmflabs.org/toolforge-python311-sssd-base:latest
+        image: docker-registry.tools.wmflabs.org/toolforge-python313-sssd-base:latest
         command: [ "/data/project/refill-api/worker.sh" ]
         env:
         - name: HOME
@@ -96,7 +96,7 @@ spec:
     spec:
       containers:
       - name: celery
-        image: docker-registry.tools.wmflabs.org/toolforge-python311-sssd-base:latest
+        image: docker-registry.tools.wmflabs.org/toolforge-python313-sssd-base:latest
         command: [ "/data/project/refill-api/scheduler.sh" ]
         env:
         - name: HOME

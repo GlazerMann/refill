@@ -74,7 +74,7 @@ function loadCredentials( file = credentialsPath ) {
 		fail( 'TOOLFORGE_TOOL_NAME must contain only lowercase letters, digits and hyphens.' );
 	}
 	if ( !/^python3\.[0-9]+$/.test( creds.TOOLFORGE_WEBSERVICE_TYPE ) ) {
-		fail( 'TOOLFORGE_WEBSERVICE_TYPE must be a Python 3 image name, such as python3.11.' );
+		fail( 'TOOLFORGE_WEBSERVICE_TYPE must be a Python 3 image name, such as python3.13.' );
 	}
 	if ( /[\r\n\0]/.test( creds.REDIS_PASSWORD ) ) {
 		fail( 'REDIS_PASSWORD must not contain newlines or NUL characters.' );

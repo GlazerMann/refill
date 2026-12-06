@@ -132,7 +132,7 @@ test( 'stops reading and fails when SSH exits during upload', async () => {
 test( 'quick deployments reuse the local venv and reject a missing one', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-quick-test-' ) );
 	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
-	const creds = { TOOLFORGE_TOOL_NAME: 'novem-test', TOOLFORGE_WEBSERVICE_TYPE: 'python3.11' };
+	const creds = { TOOLFORGE_TOOL_NAME: 'novem-test', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
 	const calls = [];
 	const build = ( ...args ) => calls.push( args );
 	assert.throws( () => preparePythonDependencies( creds, true, temp, build ), /missing python/ );
@@ -142,13 +142,13 @@ test( 'quick deployments reuse the local venv and reject a missing one', ( t ) =
 	preparePythonDependencies( creds, true, temp, build );
 	assert.deepEqual( calls, [] );
 	preparePythonDependencies( creds, false, temp, build );
-	assert.deepEqual( calls, [ [ 'novem-test', 'python3.11', temp ] ] );
+	assert.deepEqual( calls, [ [ 'novem-test', 'python3.13', temp ] ] );
 } );
 
 test( 'quick deployments reject a venv older than requirements.txt', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-quick-stale-' ) );
 	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
-	const creds = { TOOLFORGE_TOOL_NAME: 'novem-test', TOOLFORGE_WEBSERVICE_TYPE: 'python3.11' };
+	const creds = { TOOLFORGE_TOOL_NAME: 'novem-test', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
 	write( temp, 'venv/bin/python', 'python' );
 	write( temp, 'venv/bin/celery', 'celery' );
 	write( temp, 'src/requirements.txt', 'kombu==5.6.2' );
@@ -308,7 +308,7 @@ test( 'accepts production targets and rejects unsafe image names before deployme
 	assert.equal( loadCredentials( credentials ).TOOLFORGE_WEBSERVICE_TYPE, 'python3.13' );
 } );
 
-test( 'builds a Python 3.11 virtual environment with Docker before replacing the old one', ( t ) => {
+test( 'builds a Python 3.13 virtual environment with Docker before replacing the old one', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-test-' ) );
 	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
 	const pythonDir = path.join( temp, 'www', 'python' );
@@ -316,7 +316,7 @@ test( 'builds a Python 3.11 virtual environment with Docker before replacing the
 	const dockerCalls = [];
 	write( temp, 'www/python/venv/old-file', 'old environment' );
 
-	buildPythonDependencies( 'novem-test', 'python3.11', pythonDir, ( args, toolName, webserviceType ) => {
+	buildPythonDependencies( 'novem-test', 'python3.13', pythonDir, ( args, toolName, webserviceType ) => {
 		dockerCalls.push( { args, toolName, webserviceType } );
 		if ( args[ 1 ] === 'run' ) {
 			write( temp, 'www/python/venv/new-file', 'new environment' );
@@ -326,9 +326,9 @@ test( 'builds a Python 3.11 virtual environment with Docker before replacing the
 	assert.deepEqual( dockerCalls[ 0 ].args, [ 'compose', 'build', 'refill-api' ] );
 	assert.deepEqual( dockerCalls[ 1 ].args.slice( 0, 5 ), [ 'compose', 'run', '--rm', 'refill-api', 'bash' ] );
 	assert.ok( dockerCalls.every( ( call ) => call.toolName === 'novem-test' ) );
-	assert.ok( dockerCalls.every( ( call ) => call.webserviceType === 'python3.11' ) );
+	assert.ok( dockerCalls.every( ( call ) => call.webserviceType === 'python3.13' ) );
 	assert.match( dockerCalls[ 1 ].args[ 6 ], /venv=\/data\/project\/novem-test\/www\/python\/venv/ );
-	assert.match( dockerCalls[ 1 ].args[ 6 ], /python3\.11 -m venv --copies/ );
+	assert.match( dockerCalls[ 1 ].args[ 6 ], /python3\.13 -m venv --copies/ );
 	assert.match( dockerCalls[ 1 ].args[ 6 ], /pip install -r \/data\/project\/novem-test\/www\/python\/src\/requirements\.txt/ );
 	assert.equal( fs.existsSync( path.join( venv, 'old-file' ) ), false );
 	assert.equal( fs.readFileSync( path.join( venv, 'new-file' ), 'utf8' ), 'new environment' );
@@ -342,7 +342,7 @@ test( 'restores the previous Python environment if Docker setup fails', ( t ) =>
 	const venv = path.join( pythonDir, 'venv' );
 	write( temp, 'www/python/venv/old-file', 'old environment' );
 
-	assert.throws( () => buildPythonDependencies( 'novem-test', 'python3.11', pythonDir, ( args ) => {
+	assert.throws( () => buildPythonDependencies( 'novem-test', 'python3.13', pythonDir, ( args ) => {
 		if ( args[ 1 ] === 'run' ) {
 			write( temp, 'www/python/venv/partial-file', 'partial environment' );
 			throw new Error( 'Docker setup failed' );
@@ -420,7 +420,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	const shellTemp = process.platform === 'win32' ? run( bash, [ '-c', 'cygpath -u "$1"', '_', temp ] ).trim() : temp;
 	const shellHome = `${ shellTemp }/${ toolName }`;
 	const secret = 'secret $with ! symbols';
-	const command = `PATH="${ shellBin }:$PATH"; ${ toolforgeDeploymentCommand( toolName, 'python3.11', shellTemp ) }`;
+	const command = `PATH="${ shellBin }:$PATH"; ${ toolforgeDeploymentCommand( toolName, 'python3.13', shellTemp ) }`;
 	const env = { ...process.env, HOME: shellHome, TRACE: trace, CAPTURED: captured, TOOL_NAME: toolName };
 	const result = spawnSync( bash, [ '-c', command ], {
 		env,
@@ -434,11 +434,11 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	assert.equal( fs.readFileSync( path.join( home, 'new-file' ), 'utf8' ), 'deployed' );
 	const calls = fs.readFileSync( trace, 'utf8' );
 	assert.doesNotMatch( calls, /secret/ );
-	assert.ok( calls.indexOf( 'webservice python3.11 stop' ) < calls.indexOf( 'toolforge jobs run --image tool-containers/redis:latest' ) );
-	assert.ok( calls.indexOf( 'toolforge jobs delete refill-worker' ) < calls.indexOf( 'toolforge jobs run --image python3.11' ) );
+	assert.ok( calls.indexOf( 'webservice python3.13 stop' ) < calls.indexOf( 'toolforge jobs run --image tool-containers/redis:latest' ) );
+	assert.ok( calls.indexOf( 'toolforge jobs delete refill-worker' ) < calls.indexOf( 'toolforge jobs run --image python3.13' ) );
 	assert.doesNotMatch( calls, /toolforge jobs delete unrelated/ );
 	assert.ok( calls.indexOf( 'toolforge envvars delete --yes-im-sure REDIS_PASSWORD' ) < calls.indexOf( 'toolforge envvars create REDIS_PASSWORD' ) );
-	assert.ok( calls.indexOf( 'toolforge jobs run --image python3.11' ) < calls.indexOf( 'webservice python3.11 start' ) );
+	assert.ok( calls.indexOf( 'toolforge jobs run --image python3.13' ) < calls.indexOf( 'webservice python3.13 start' ) );
 	assert.match( calls, new RegExp( `--namespace=tool-${ toolName }` ) );
 	assert.ok( calls.includes( `/data/project/${ toolName }/www/python/venv/bin/python` ) );
 	assert.ok( calls.includes( `-Q refill-${ toolName }` ) );
@@ -453,7 +453,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	} );
 	assert.notEqual( failed.status, 0 );
 	assert.equal( fs.readFileSync( path.join( home, 'old-file' ), 'utf8' ), 'preserve on failure' );
-	assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /envvars delete|jobs run|webservice python3\.11 start/ );
+	assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /envvars delete|jobs run|webservice python3\.13 start/ );
 
 	fs.writeFileSync( trace, '' );
 	const noWorker = spawnSync( bash, [ '-c', command ], {
@@ -463,7 +463,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	} );
 	assert.notEqual( noWorker.status, 0 );
 	assert.match( noWorker.stderr, /Celery did not respond/ );
-	assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /webservice python3\.11 start/ );
+	assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /webservice python3\.13 start/ );
 
 	write( home, 'old-file', 'old content' );
 	fs.writeFileSync( trace, '' );
@@ -474,8 +474,8 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	} );
 	assert.equal( firstRun.status, 0, firstRun.stderr );
 	const firstRunCalls = fs.readFileSync( trace, 'utf8' );
-	assert.doesNotMatch( firstRunCalls, /webservice python3\.11 stop|envvars delete/ );
-	assert.match( firstRunCalls, /webservice python3\.11 start/ );
+	assert.doesNotMatch( firstRunCalls, /webservice python3\.13 stop|envvars delete/ );
+	assert.match( firstRunCalls, /webservice python3\.13 start/ );
 
 	fs.writeFileSync( trace, '' );
 	const retry = spawnSync( bash, [ '-c', command ], {
@@ -485,10 +485,10 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	} );
 	assert.equal( retry.status, 0, retry.stderr );
 	const retryCalls = fs.readFileSync( trace, 'utf8' );
-	assert.doesNotMatch( retryCalls, /webservice python3\.11 stop|jobs delete/ );
+	assert.doesNotMatch( retryCalls, /webservice python3\.13 stop|jobs delete/ );
 	assert.match( retryCalls, /envvars delete --yes-im-sure REDIS_PASSWORD/ );
 	assert.match( retryCalls, /envvars create REDIS_PASSWORD/ );
-	assert.match( retryCalls, /webservice python3\.11 start/ );
+	assert.match( retryCalls, /webservice python3\.13 start/ );
 
 	for ( const failure of [
 		{ options: { MOCK_USER: 'tools.other' }, message: /Wrong Toolforge account/ },
@@ -508,7 +508,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 		assert.notEqual( refused.status, 0 );
 		assert.match( refused.stderr, failure.message );
 		assert.equal( fs.readFileSync( path.join( home, 'old-file' ), 'utf8' ), 'preserve on mismatch' );
-		assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /webservice python3\.11 stop|jobs delete|envvars delete/ );
+		assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /webservice python3\.13 stop|jobs delete|envvars delete/ );
 	}
 } );
 }
