@@ -21,15 +21,17 @@ jobs:
         working-directory: refill.toolforge.org
         run: npm ci
 
-      - name: Start dev server
-        working-directory: refill.toolforge.org
-        run: |
-          npm run dev &
-
-      - name: Wait for server
-        working-directory: refill.toolforge.org
-        run: npx wait-on http://localhost:8087 -t 30000
+      - name: Start application
+        run: docker compose up --build --wait --wait-timeout 180
 
       - name: Run WebdriverIO tests
         working-directory: refill.toolforge.org
         run: npm test
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop application
+        if: always()
+        run: docker compose down

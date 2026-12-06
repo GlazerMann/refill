@@ -1,0 +1,12 @@
+FROM python:3.13-slim
+
+WORKDIR /app
+COPY refill-api.toolforge.org/www/python/src/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY refill-api.toolforge.org/www/python/src/app.py refill-api.toolforge.org/www/python/src/celeryconfig.py ./
+COPY refill-api.toolforge.org/www/python/src/refill ./refill
+COPY user-config.docker.py ./user-config.py
+
+ENV PYWIKIBOT_NO_USER_CONFIG=2
+EXPOSE 5000
+CMD ["flask", "--app", "app", "run", "--host", "0.0.0.0", "--port", "5000"]

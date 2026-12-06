@@ -1,5 +1,4 @@
 module.exports = {
 	publicPath: '/',
-	// api: 'http://localhost:5000'
-	api: 'https://refill-api.toolforge.org'
+	api: process.env.REFILL_API_URL
 };

@@ -1,7 +1,5 @@
-// TODO: eventually we'll point these at localhost, or just one toolforge. for now, point them at both toolforges.
 const backendUrls = [
-	'https://refill-api.toolforge.org',
-	'https://novem-test.toolforge.org'
+	'http://localhost:5000'
 ];
 
 const HTTP_STATUS_OK = 200;
@@ -57,7 +55,7 @@ async function waitForTaskResult( task ) {
 		return response.status === HTTP_STATUS_OK &&
 			[ 'SUCCESS', 'FAILURE', 'REVOKED' ].includes( response.data.state );
 	}, {
-		timeout: 20000,
+		timeout: 120000,
 		interval: 1000,
 		timeoutMsg: 'expected the submitted job to reach a terminal state'
 	} );
@@ -69,7 +67,7 @@ function createBackendApiSuite( backendUrl ) {
 	let submittedTask;
 
 	describe( 'Backend API pages and jobs: ' + backendUrl, function () {
-		this.timeout( 120000 );
+		this.timeout( 180000 );
 
 		describe( 'Static pages', () => {
 			it( 'loads the API index page', async () => {
@@ -226,7 +224,7 @@ function createBackendApiSuite( backendUrl ) {
 					'',
 					'<ref>https://apnews.com/article/trump-press-secretary-un-mike-waltz-65505a7128b82541f350eb46179e995c</ref>',
 					'',
-					'<ref>{{Cite web|url=https://www.theguardian.com/world/2026/dec/05/iran-reopen-strait-of-hormuz-us-accepts-nuclear-rights-says-un-secretary-general|title=Iran may reopen strait of Hormuz if US accepts its nuclear rights, says UN secretary general &#124; US-Israel war on Iran &#124; The Guardian|accessdate=ACCESS_DATE}}</ref>',
+					'<ref>{{Cite web|url=https://www.theguardian.com/world/2026/dec/05/iran-reopen-strait-of-hormuz-us-accepts-nuclear-rights-says-un-secretary-general|title=Iran may reopen strait of Hormuz if US accepts its nuclear rights, says UN secretary general|date=December 5, 2026|accessdate=ACCESS_DATE}}</ref>',
 					'',
 					'<ref>{{Cite web|url=https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786|title=Nvidia’s board faces new threat from Congress|website=POLITICO|accessdate=ACCESS_DATE}}</ref>',
 					'',

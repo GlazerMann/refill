@@ -1,4 +1,6 @@
-describe( 'Legacy page', () => {
+describe( 'Legacy page', function () {
+	this.timeout( 180000 );
+
 	beforeEach( async () => {
 		await browser.url( '/result.php?page=Main_Page&defaults=y&nowatch=y&wiki=en&_=' + Date.now() );
 	} );
@@ -10,7 +12,7 @@ describe( 'Legacy page', () => {
 		// wait for the progress wrapper to contain Success
 		const progress = await $( '.progress-wrapper' );
 		await progress.waitForExist();
-		await expect( progress ).toHaveText( expect.stringContaining( 'Success' ) );
+		await expect( progress ).toHaveText( expect.stringContaining( 'Success' ), { wait: 120000 } );
 
 		// assert that enwiki's Main Page wikitext was read correctly
 		const resultWrapper = await $( '[name="wpTextbox1"' );

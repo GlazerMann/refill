@@ -25,6 +25,8 @@ Then visit http://localhost:8087/
 
 You will need to cancel (Ctrl-C) and then re-run `npm run dev` when modifying certain files (such as config.development.js).
 
+By default this frontend uses the Toolforge backend. For a local frontend and backend together, see the [Docker instructions](../README.md#docker).
+
 ### How to deploy
 
 Make sure you've created a `refill.toolforge.org/scripts/credentials.txt` file. Look at `credentials.example.txt` for the format. Then...

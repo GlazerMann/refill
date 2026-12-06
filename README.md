@@ -30,9 +30,9 @@ See [refill-api.toolforge.org/README.md](refill-api.toolforge.org/README.md)
 
 ## Docker
 
-There are some Docker files in the repo. 
+Run `docker compose up --build --wait` from the repository root to start the frontend at http://localhost:8087/ and the backend at http://localhost:5000/. The stack uses Python 3.13, a Celery worker, and Redis 6.0. It needs internet access to fetch wiki pages and citation metadata. Ports are bound to localhost; this setup is intended for local development and testing, not production.
 
-TODO
+To run the Selenium tests, install Node.js 26 and Chrome, then run `npm ci` and `npm test` in `refill.toolforge.org`. The Docker frontend is configured to call the local backend. Stop the stack with `docker compose down`.
 
 ## Links
 

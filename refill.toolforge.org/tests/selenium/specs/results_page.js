@@ -23,7 +23,9 @@ async function submitWikicode( wikicode ) {
 	await browser.waitUntil( async () => ( await browser.getUrl() ).includes( '/result/' ), { timeoutMsg: 'expected to navigate to result page' } );
 }
 
-describe( 'Results page with a citation that was expanded (green pencil icon)', () => {
+describe( 'Results page with a citation that was expanded (green pencil icon)', function () {
+	this.timeout( 180000 );
+
 	beforeEach( async () => {
 		const sample =
 `Testing 123.<ref>https://example.com/</ref>
@@ -32,11 +34,18 @@ describe( 'Results page with a citation that was expanded (green pencil icon)', 
 {{Reflist}}
 `;
 		await submitWikicode( sample );
+		const progress = await $( '.progress-wrapper' );
+		await expect( progress ).toHaveText( expect.stringContaining( 'Success' ), { wait: 120000 } );
 	} );
 
 	it( 'no Webpack runtime errors', async () => {
 		const runtimeError = await $( '#webpack-dev-server-client-overlay' );
 		await expect( runtimeError ).not.toBeExisting();
+	} );
+
+	it( 'submits to the local backend', async () => {
+		const requests = await browser.execute( () => performance.getEntriesByType( 'resource' ).map( ( entry ) => entry.name ) );
+		await expect( requests ).toContain( 'http://localhost:5000/fixWikipage' );
 	} );
 
 	it( 'shows success message', async () => {
@@ -46,8 +55,8 @@ describe( 'Results page with a citation that was expanded (green pencil icon)', 
 	} );
 
 	it( 'produces a diff with WikEdDiff', async () => {
-		const diffInsert = await $( '.wikEdDiffInsert' );
-		await expect( diffInsert ).toBeExisting();
+		const diffInserts = await $$( '.wikEdDiffInsert' );
+		await expect( diffInserts.length ).toBeGreaterThan( 0 );
 	} );
 
 	it( "make sure there's a target URL", async () => {
@@ -69,7 +78,9 @@ describe( 'Results page with a citation that was expanded (green pencil icon)', 
 	} );
 } );
 
-describe( 'Results page with a citation that couldn\'t be expanded (red pencil icon)', () => {
+describe( 'Results page with a citation that couldn\'t be expanded (red pencil icon)', function () {
+	this.timeout( 180000 );
+
 	beforeEach( async () => {
 		// .invalid is a reserved TLD that never resolves, so this fails deterministically
 		await submitWikicode( '<ref>https://example.invalid/nope</ref>' );
@@ -78,7 +89,7 @@ describe( 'Results page with a citation that couldn\'t be expanded (red pencil i
 	it( 'clicking the red pencil icon opens ErrorDetails.vue modal', async () => {
 		// the pencil only appears once the API has responded
 		const pencilIcon = await $( '.wikEdRefillError' );
-		await pencilIcon.waitForExist( { timeout: 30000 } );
+		await pencilIcon.waitForExist( { timeout: 120000 } );
 		await pencilIcon.click();
 
 		const modal = await $( '#error-details' );
