@@ -282,6 +282,7 @@ class StatusStream(Resource):
         abort(404)
 
 
+# TODO: dead code. remove?
 @api.route("/sandbox", doc=False)
 class Sandbox(Resource):
     def get(self):

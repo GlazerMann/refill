@@ -1,3 +1,4 @@
+# TODO: dead code. remove unused imports (re, urlparse)?
 import re  # noqa: F401
 from concurrent.futures import as_completed
 from urllib.parse import urlparse  # noqa: F401

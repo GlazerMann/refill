@@ -115,12 +115,15 @@ class Citation:
 
         return self._data == operand._data
 
+    # TODO: dead code. remove?
     def addAuthor(self, author: str):
         self.authors.append(author)
 
+    # TODO: dead code. remove?
     def removeAuthor(self, author: str):
         self.authors.remove(author)
 
+    # TODO: dead code. remove?
     def merge(self, citation: "Citation"):
         for key, value in citation._data.items():
             if value:

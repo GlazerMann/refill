@@ -1,3 +1,4 @@
+# TODO: dead code. remove?
 class NotFoundError(Exception):
     def __init__(self, url):
         super().__init__(url)
@@ -10,6 +11,7 @@ class NoTitleError(Exception):
         self.type = "notitle"
 
 
+# TODO: dead code. remove?
 class ErrorPageError(Exception):
     def __init__(self, url):
         super().__init__(url)
@@ -29,6 +31,7 @@ class FetchError(Exception):
         self.info = info
 
 
+# TODO: dead code. remove?
 class UnknownError(Exception):
     def __init__(self, url):
         super().__init__(url)
