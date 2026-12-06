@@ -22,11 +22,11 @@ ReFill does everything except publish the edit, including setting up an on-wiki 
 
 ## Front end (https://refill.toolforge.org/)
 
-See [README_FRONTEND.md](README_FRONTEND.md)
+See [refill.toolforge.org/README.md](refill.toolforge.org/README.md)
 
 ## Back end (https://refill-api.toolforge.org/)
 
-See [README_BACKEND.md](README_BACKEND.md)
+See [refill-api.toolforge.org/README.md](refill-api.toolforge.org/README.md)
 
 ## Docker
 

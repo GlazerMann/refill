@@ -48,7 +48,7 @@ frontend source; it is not the Python webservice entry point.
 
 ##### Files
 
-See [README_BACKEND_FILES.md](README_BACKEND_FILES.md)
+See [FILES.md](FILES.md)
 
 #### Dependencies
 

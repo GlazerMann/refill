@@ -8,7 +8,7 @@ Kubernetes is used in production to spawn multiple processes: one for the schedu
 
 ### Architecture
 
-See [README_BACKEND_ARCHITECTURE.md](README_BACKEND_ARCHITECTURE.md)
+See [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ### Build Python dependencies for deployment
 

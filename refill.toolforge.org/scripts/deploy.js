@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Deploys the ReFill front end to Toolforge, following README_FRONTEND.md -> "How to deploy":
+ * Deploys the ReFill front end to Toolforge, following README.md -> "How to deploy":
  *   1. npm install && npm run build (locally)
  *   2. SSH into login.toolforge.org and `become` the tool account
  *   3. Delete everything in ~/public_html/
