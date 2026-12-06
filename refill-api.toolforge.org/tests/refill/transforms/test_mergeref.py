@@ -45,3 +45,15 @@ class TestMergeRef(ContextTestCase):
         refs = mwparserfromhell.parse(result).filter_tags()
         self.assertEqual(str(refs[1].get("name").value), "auto1")
         self.assertEqual(str(refs[2].get("name").value), "auto1")
+
+    def test_self_closing_references_follow_merged_names(self):
+        result = self.apply(
+            MergeRef(self.context),
+            '<ref>A</ref> <ref name="K">A</ref> '
+            '<ref name="M"/> <ref name="M">A</ref>',
+        )
+        refs = mwparserfromhell.parse(result).filter_tags()
+        names = {str(ref.get("name").value) for ref in refs}
+
+        self.assertEqual(len(names), 1)
+        self.assertEqual(sum(not ref.self_closing for ref in refs), 1)
