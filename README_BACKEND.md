@@ -43,6 +43,22 @@ but included in deployment. When running the Docker commands manually, move or
 remove an existing `www/python/venv` before rebuilding; the deploy script does
 this automatically.
 
+### Testing locally
+
+With Docker and Docker Compose installed, run the same Python 3.7 unit tests
+and linters as CI from the repository root. These commands create temporary
+environments inside containers and do not modify the deployment venv.
+
+```powershell
+cd refill-api.toolforge.org
+docker compose build refill-api
+docker compose run --rm -T refill-api bash -c 'set -eu; python3.7 -m venv /tmp/refill-test-env; /tmp/refill-test-env/bin/python -m pip install -r www/python/src/requirements.txt; export PYWIKIBOT_NO_USER_CONFIG=2 PYTHONDONTWRITEBYTECODE=1; status=0; /tmp/refill-test-env/bin/python -m unittest discover -s www/python/src -t www/python/src || status=1; /tmp/refill-test-env/bin/python -m unittest discover -s tests || status=1; exit "$status"'
+docker compose run --rm -T refill-api bash -c 'set -eu; python3.7 -m venv /tmp/refill-lint-env; /tmp/refill-lint-env/bin/python -m pip install tox==3.28.0; export PATH="/tmp/refill-lint-env/bin:$PATH"; tox --workdir /tmp/refill-tox -v'
+```
+
+The unit tests do not require a running local API or Redis. Existing test or
+lint failures cause the corresponding command and CI job to fail.
+
 ### How to deploy
 
 Copy `refill-api.toolforge.org/scripts/credentials.example.txt` to
