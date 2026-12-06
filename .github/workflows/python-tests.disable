@@ -1,4 +1,4 @@
-name: Python Flask app
+name: Python tests
 
 on:
   push:
