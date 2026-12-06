@@ -74,8 +74,8 @@ class TestContext(unittest.TestCase):
             title=lambda underscore=False: "Example_Page"
             if underscore
             else "Example Page",
-            editTime=lambda: SimpleNamespace(
-                totimestampformat=lambda: "20200101000000"
+            latest_revision=SimpleNamespace(
+                timestamp=SimpleNamespace(totimestampformat=lambda: "20200101000000")
             ),
         )
         context.attachPage(page)

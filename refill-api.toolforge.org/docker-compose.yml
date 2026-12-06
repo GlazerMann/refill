@@ -1,12 +1,12 @@
 services:
   refill-api:
     container_name: refill-api
-    image: refill-python37
+    image: refill-python311
     platform: linux/amd64
     build:
       context: .
       args:
-        TOOLFORGE_PYTHON_IMAGE: ${TOOLFORGE_PYTHON_IMAGE:-docker-registry.tools.wmflabs.org/toolforge-python37-sssd-web:latest}
+        TOOLFORGE_PYTHON_IMAGE: ${TOOLFORGE_PYTHON_IMAGE:-docker-registry.tools.wmflabs.org/toolforge-python311-sssd-web:latest}
     working_dir: /data/project/${TOOLFORGE_TOOL_NAME:-refill-api}
     stdin_open: true
     tty: true

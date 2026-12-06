@@ -19,7 +19,7 @@ is the ID returned when submitting a job. The generated `statusUrl` and
 `statusStreamUrl` currently use `fixWikicode`, which is not a key in that
 mapping, so those returned URLs do not pass the endpoint's task-name check.
 
-Flask-RESTPlus also serves its Swagger UI at `/`, its API specification at
+Flask-RESTX also serves its Swagger UI at `/`, its API specification at
 `/swagger.json`, and the UI's assets below `/swaggerui/`. These are generated
 documentation routes, not application REST operations. `GET /sandbox` is an
 additional, non-API route that serves a small HTML page for testing the
@@ -58,9 +58,9 @@ pins their transitive dependencies for deployment.
 | Dependency | Purpose |
 | --- | --- |
 | Flask | Provides the web application and request/response handling. |
-| Flask-RESTPlus | Defines the REST resources, request/response models, and Swagger documentation. |
+| Flask-RESTX | Defines the REST resources, request/response models, and Swagger documentation. |
 | Flask-Cors | Adds Cross-Origin Resource Sharing headers to API responses. |
-| Werkzeug (`0.16.1`) | Provides WSGI utilities, including the `ProxyFix` used behind Toolforge's proxy. |
+| Werkzeug | Provides WSGI utilities, including the `ProxyFix` used behind Toolforge's proxy. |
 | Celery | Runs page-fixing work asynchronously and reports task state and progress. |
 | Redis | Acts as Celery's production message broker and result backend. |
 | `mwparserfromhell` | Parses and edits MediaWiki wikitext, including citation templates and `<ref>` tags. |
@@ -72,8 +72,7 @@ pins their transitive dependencies for deployment.
 | Babel | Formats dates for the target wiki's language and locale. |
 | PyMongo | Provides a MongoDB client; it is declared in the `Pipfile`, but no direct use appears in this service source. |
 
-The deployed environment is installed from `requirements.txt`, not directly
-from the `Pipfile`; see the Python-version note below.
+The deployed environment is installed from `requirements.txt`, which is exported from `Pipfile.lock` and targets Python 3.11.
 
 #### Foreign API calls
 

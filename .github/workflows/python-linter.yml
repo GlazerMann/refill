@@ -18,13 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Python 3.7 image
+      - name: Build Python 3.11 image
         run: docker compose build refill-api
       - name: Run tox
         run: |
           docker compose run --rm -T refill-api bash -c '
             set -eu
-            python3.7 -m venv /tmp/refill-lint-env
+            python3.11 -m venv /tmp/refill-lint-env
             /tmp/refill-lint-env/bin/python -m pip install tox==3.28.0
             export PATH="/tmp/refill-lint-env/bin:$PATH"
             tox --workdir /tmp/refill-tox -v

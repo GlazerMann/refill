@@ -1,5 +1,6 @@
 # TODO: dead code. remove unused imports (re, urlparse, Citation)?
 import re  # noqa: F401
+import time
 from concurrent.futures import as_completed
 from datetime import date
 from urllib.parse import urlparse  # noqa: F401

@@ -74,7 +74,7 @@ function loadCredentials( file = credentialsPath ) {
 		fail( 'TOOLFORGE_TOOL_NAME must contain only lowercase letters, digits and hyphens.' );
 	}
 	if ( !/^python3\.[0-9]+$/.test( creds.TOOLFORGE_WEBSERVICE_TYPE ) ) {
-		fail( 'TOOLFORGE_WEBSERVICE_TYPE must be a Python 3 image name, such as python3.7.' );
+		fail( 'TOOLFORGE_WEBSERVICE_TYPE must be a Python 3 image name, such as python3.11.' );
 	}
 	if ( /[\r\n\0]/.test( creds.REDIS_PASSWORD ) ) {
 		fail( 'REDIS_PASSWORD must not contain newlines or NUL characters.' );
@@ -372,7 +372,7 @@ function rebuildToolforge( toolName, webserviceType ) {
 		`toolforge jobs run --image ${ webserviceType } --command "${ projectPath }/www/python/venv/bin/python -m celery --workdir ${ projectPath }/www/python/src --config celeryconfig_toolforge -A refill.tasks worker -Q refill-${ toolName } --loglevel=INFO" --continuous --emails none refill-worker`,
 		'kube rollout status deployment/refill-worker --timeout=120s',
 		'echo "Waiting for the Celery worker to respond through Redis..."',
-		`{ attempt=0; until kube exec deployment/refill-worker -- ${ projectPath }/www/python/venv/bin/python -m celery --workdir ${ projectPath }/www/python/src --config celeryconfig_toolforge -A refill.tasks inspect --timeout=5 ping > /dev/null 2>&1; do attempt=$((attempt + 1)); if [ "$attempt" -ge 6 ]; then echo "Celery did not respond; inspect the refill-worker logs and Redis connection." >&2; exit 1; fi; sleep 5; done; }`,
+		`{ attempt=0; until kube exec deployment/refill-worker -- ${ projectPath }/www/python/venv/bin/python -m celery --workdir ${ projectPath }/www/python/src --config celeryconfig_toolforge -A refill.tasks inspect --timeout=5 ping > /dev/null 2>&1; do attempt=$((attempt + 1)); if [ "$attempt" -ge 6 ]; then echo "Celery did not respond; inspect the refill-worker logs and Redis connection." >&2; kube get pods >&2; echo "--- ${ projectPath }/refill-worker.err (last 40 lines) ---" >&2; tail -n 40 ${ projectPath }/refill-worker.err >&2; echo "--- ${ projectPath }/refill-worker.out (last 15 lines) ---" >&2; tail -n 15 ${ projectPath }/refill-worker.out >&2; exit 1; fi; sleep 5; done; }`,
 		`webservice ${ webserviceType } start`,
 		`kube rollout status deployment/${ toolName } --timeout=120s`,
 		'echo "Checking the public API..."',
@@ -466,6 +466,12 @@ function preparePythonDependencies( creds, quickMode, pythonDir = path.join( api
 		if ( !fs.existsSync( path.join( bin, file ) ) ) {
 			fail( `Cannot use --quick: local virtual environment is missing ${ file }. Run a normal deployment first.` );
 		}
+	}
+	// A venv older than requirements.txt would upload stale packages (e.g. a kombu that the Toolforge Redis can't run).
+	const requirements = path.join( pythonDir, 'src', 'requirements.txt' );
+	if ( fs.existsSync( requirements ) &&
+		fs.statSync( requirements ).mtimeMs > fs.statSync( path.join( bin, 'python' ) ).mtimeMs ) {
+		fail( 'Cannot use --quick: requirements.txt is newer than the local virtual environment. Run a normal deployment (without --quick) to rebuild it.' );
 	}
 	console.log( 'Quick deployment: using the existing local Python environment; skipping Docker.' );
 }

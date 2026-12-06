@@ -26,13 +26,13 @@ class ParseSpecial:
                 "date": {
                     "element": lambda e: e.name == "a"
                     and e["href"].startswith("/schedules")
-                    and e.findChildren("span", {"class", "time"}),
+                    and e.find_all("span", {"class", "time"}),
                     "value": lambda e: str(e.contents[0]).split(",", 1)[-1].strip(),
                 },
                 "type": {
                     "element": lambda e: e.name == "aside"
                     and "block" in e.get("class", [])
-                    and e.findChildren("img"),
+                    and e.find_all("img"),
                     "value": lambda e: "radioBroadcast"
                     if "radio" in e.text
                     else "tvBroadcast",

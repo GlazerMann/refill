@@ -4,9 +4,9 @@ from collections import OrderedDict
 
 from flask import Flask, Response, abort, request, url_for  # noqa: F401
 from flask_cors import CORS
-from flask_restplus import Api, Resource, fields
+from flask_restx import Api, Resource, fields
 from refill.tasks import TASK_MAPPING, fixWikipage
-from werkzeug.contrib.fixers import ProxyFix
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
 app.config.SWAGGER_UI_DOC_EXPANSION = "list"

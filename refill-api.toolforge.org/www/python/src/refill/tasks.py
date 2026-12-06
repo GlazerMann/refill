@@ -7,7 +7,7 @@ from celery.utils.log import get_task_logger
 from .models import Context
 from .transforms import FillExternal, FillRef, MergeRef
 
-os.environ.setdefault("PYWIKIBOT2_NO_USER_CONFIG", "1")
+os.environ.setdefault("PYWIKIBOT_NO_USER_CONFIG", "2")
 os.environ.setdefault("CELERY_CONFIG_MODULE", "celeryconfig")
 
 import mwparserfromhell  # noqa: E402,F401

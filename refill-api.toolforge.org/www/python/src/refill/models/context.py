@@ -162,7 +162,7 @@ class Context:
                 "domain": site.hostname(),
                 "path": site.path(),
                 "protocol": site.protocol(),
-                "editTime": self._page.editTime().totimestampformat(),
+                "editTime": self._page.latest_revision.timestamp.totimestampformat(),
                 "startTime": site.getcurrenttimestamp(),
             }
         else:

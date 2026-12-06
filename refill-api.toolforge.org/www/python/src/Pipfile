@@ -6,13 +6,12 @@ verify_ssl = true
 [dev-packages]
 
 [packages]
-# FIXME: Dead project
-# https://github.com/noirbizarre/flask-restplus/issues/777
-flask-restplus = "*"
-Werkzeug = "==0.16.1"
+flask-restx = "*"
 
 celery = "*"
 redis = "*"
+# Keep kombu below 5.7, or use a newer Toolforge Redis image. kombu 5.7.0 sends ZRANGE ... BYSCORE, which needs Redis 6.2+. Toolforge's tool-containers/redis:latest is Redis 6.0.16 (checked Dec 2026), so a newer kombu crashes the worker on startup with "ResponseError: value is not an integer or out of range". Re-check this when upgrading celery/kombu/redis (for example for Python 3.14), and remove the pin once Toolforge Redis is 6.2+.
+kombu = "<5.7"
 dateparser = "*"
 mwparserfromhell = "*"
 beautifulsoup4 = "*"
@@ -25,4 +24,4 @@ Babel = "*"
 pymongo = "*"
 
 [requires]
-python_version = "3.8"
+python_version = "3.11"
