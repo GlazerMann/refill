@@ -32,6 +32,7 @@ class FillExternal(Transform):
             try:
                 future.result()
             except Exception as e:
+                # TODO: possible bug. this raise makes one failing link abort the whole task and leaves errors.append() unreachable, so errors is always empty. investigate and fix?
                 raise
                 errors.append(str(e))
             else:

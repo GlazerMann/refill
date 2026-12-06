@@ -53,6 +53,7 @@ class FillRef(Transform):
                     result["tag"].contents = changeMarker + str(result["tag"].contents)
                 else:
                     errored = True
+                    # TODO: possible bug. str(__traceback__) gives "None" or "<traceback object at ...>" rather than a real traceback. investigate and fix?
                     errorId = self._ctx.reportError(
                         {
                             "type": type(result["error"]).__name__,
@@ -63,6 +64,7 @@ class FillRef(Transform):
                     errorMarker = "RFLe%dLFR" % errorId
                     result["tag"].contents = errorMarker + str(result["tag"].contents)
             except Exception as e:
+                # TODO: possible bug. this error has no "traceback" field and no error marker is added to the tag, so the frontend can't show a red icon for it. investigate and fix?
                 errored = True
                 errorId = self._ctx.reportError(
                     {
@@ -108,6 +110,7 @@ class FillRef(Transform):
 
         citation.freezeOriginal()
 
+        # TODO: possible bug. result of time.time() is discarded; looks like leftover timing code. investigate and fix?
         time.time()
         for p in DefaultChain:
             try:
@@ -116,6 +119,7 @@ class FillRef(Transform):
                 err = e
                 break
 
+        # TODO: possible bug. result of time.time() is discarded; looks like leftover timing code. investigate and fix?
         time.time()
 
         if err:
@@ -150,4 +154,5 @@ class FillRef(Transform):
                 "error": NoTitleError(url),
             }
 
+        # TODO: possible bug. unreachable, every branch above returns. investigate and fix?
         return False

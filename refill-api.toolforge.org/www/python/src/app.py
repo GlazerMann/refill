@@ -183,6 +183,7 @@ class FixWikipage(Resource):
             wikicode=api.payload["wikicode"],
             preferences=api.payload["preferences"],
         )
+        # TODO: possible bug. statusUrl and statusStreamUrl use taskName="fixWikicode", which isn't in TASK_MAPPING, so following them returns 400. investigate and fix?
         response = {
             "taskName": "fixWikipage",
             "taskId": result.id,
@@ -209,6 +210,7 @@ class Status(Resource):
             abort(400)
 
         result = TASK_MAPPING[taskName].AsyncResult(taskId)
+        # TODO: possible bug. AsyncResult is always truthy, so the abort(404) below is unreachable and unknown task IDs report PENDING. investigate and fix?
         if result:
             return {
                 "state": result.state,
@@ -238,6 +240,7 @@ class StatusStream(Resource):
             abort(400)
 
         result = TASK_MAPPING[taskName].AsyncResult(taskId)
+        # TODO: possible bug. AsyncResult is always truthy, so the abort(404) below is unreachable and unknown task IDs report PENDING. investigate and fix?
         if result:
 
             def generate():
