@@ -22,6 +22,21 @@ class TestCiteTemplate(unittest.TestCase):
             "{{Cite web|url=https://example.org|title=Example|date=3 February 2001}}",
         )
 
+    def test_default_format_applies_to_all_citation_dates(self):
+        self.formatter._ctx.getPage.return_value = Mock(site=Mock(lang="hr"))
+        self.formatter._ctx.getDateFormat.return_value = False
+        citation = Citation(
+            title="Example",
+            date=date(2015, 6, 17),
+            archivedate=date(2016, 1, 5),
+            accessdate=date(2025, 5, 1),
+        )
+        self.assertEqual(
+            self.formatter.format(citation),
+            "{{Cite web|title=Example|date=2015-06-17"
+            "|archivedate=2016-01-05|accessdate=2025-05-01}}",
+        )
+
     def test_article_includes_multiple_authors_and_archive(self):
         citation = Citation(
             type="journalArticle",

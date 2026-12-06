@@ -1,14 +1,33 @@
+from datetime import date
 from unittest.mock import Mock, patch
 
 import mwparserfromhell
 from refill.models import Citation
 from refill.transforms import FillRef
-from refill.utils import NoTitleError
+from refill.utils import NoTitleError, Utils
 
 from ._helpers import ContextTestCase
 
 
 class TestFillRef(ContextTestCase):
+    def test_croatian_reference_uses_iso_date(self):
+        self.context.attachPage(Mock(site=Mock(lang="hr")))
+        inputWikitext = "<ref>https://ravnododna.com/denis-katanec-pejotl/</ref>"
+        expectedWikitext = (
+            "<ref>{{Cite web|url=https://ravnododna.com/denis-katanec-pejotl/"
+            "|title=Denis Katanec Pejotl|date=2015-06-17}}</ref>"
+        )
+        parser = Mock()
+
+        def add_metadata(citation):
+            citation.title = "Denis Katanec Pejotl"
+            citation.date = date(2015, 6, 17)
+
+        parser.apply.side_effect = add_metadata
+        with patch("refill.transforms.fillref.DefaultChain", [parser]):
+            result = self.apply(FillRef(self.context), inputWikitext)
+        self.assertEqual(Utils.unmarkWikicode(result), expectedWikitext)
+
     def test_formats_citation_and_removes_cleanup_template(self):
         transform = FillRef(self.context)
         with patch("refill.transforms.fillref.DefaultChain", []):
