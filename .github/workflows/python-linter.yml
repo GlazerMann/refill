@@ -1,0 +1,31 @@
+name: Python linter
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: refill-api.toolforge.org
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Python 3.7 image
+        run: docker compose build refill-api
+      - name: Run tox
+        run: |
+          docker compose run --rm -T refill-api bash -c '
+            set -eu
+            python3.7 -m venv /tmp/refill-lint-env
+            /tmp/refill-lint-env/bin/python -m pip install tox==3.28.0
+            export PATH="/tmp/refill-lint-env/bin:$PATH"
+            tox --workdir /tmp/refill-tox -v
+          '
