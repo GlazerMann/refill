@@ -26,7 +26,7 @@ async function submitWikicode( wikicode ) {
 describe( 'Results page with a citation that was expanded (green pencil icon)', () => {
 	beforeEach( async () => {
 		const sample =
-`Testing 123.<ref>https://apnews.com/article/iran-us-israel-war-ap-visit-daily-life-712a964141a72724971765850ca675ca</ref>
+`Testing 123.<ref>https://example.com/</ref>
 
 == References ==
 {{Reflist}}
@@ -71,7 +71,8 @@ describe( 'Results page with a citation that was expanded (green pencil icon)', 
 
 describe( 'Results page with a citation that couldn\'t be expanded (red pencil icon)', () => {
 	beforeEach( async () => {
-		await submitWikicode( '<ref>https://apnews.com/article/schumer-van-hollen-senate-democrats-cd7901af20eab71fd9a282c3a7d665c4</ref>' );
+		// .invalid is a reserved TLD that never resolves, so this fails deterministically
+		await submitWikicode( '<ref>https://example.invalid/nope</ref>' );
 	} );
 
 	it( 'clicking the red pencil icon opens ErrorDetails.vue modal', async () => {
