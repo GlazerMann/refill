@@ -47,13 +47,12 @@ class TestMergeRef(ContextTestCase):
         self.assertEqual(str(refs[2].get("name").value), "auto1")
 
     def test_self_closing_references_follow_merged_names(self):
-        result = self.apply(
-            MergeRef(self.context),
+        inputWikitext = (
             '<ref>A</ref> <ref name="x">A</ref> '
-            '<ref name="long"/> <ref name="long">A</ref>',
+            '<ref name="long"/> <ref name="long">A</ref>'
         )
-        self.assertEqual(
-            result,
-            '<ref name="x">A</ref> <ref name="x"/> '
-            '<ref name="x"/> <ref name="x"/>',
+        expectedWikitext = (
+            '<ref name="x">A</ref> <ref name="x"/> <ref name="x"/> <ref name="x"/>'
         )
+        result = self.apply(MergeRef(self.context), inputWikitext)
+        self.assertEqual(result, expectedWikitext)
