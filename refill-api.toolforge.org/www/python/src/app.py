@@ -5,6 +5,7 @@ from collections import OrderedDict
 from flask import Flask, Response, abort, request, url_for  # noqa: F401
 from flask_cors import CORS
 from flask_restx import Api, Resource, fields
+from pywikibot.exceptions import IsRedirectPageError, NoPageError
 from refill.tasks import TASK_MAPPING, fixWikipage
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -152,6 +153,18 @@ def set_defaults(model, payload):
                 set_defaults(info.model, payload[field])
 
 
+def task_info(state, info):
+    if state == "FAILURE" and isinstance(info, Exception):
+        if isinstance(info, IsRedirectPageError):
+            code = "redirect"
+        elif isinstance(info, NoPageError):
+            code = "missing-page"
+        else:
+            code = "unexpected"
+        return {"error": {"code": code, "type": type(info).__name__}}
+    return dict(info) if isinstance(info, dict) else info
+
+
 @api.route("/fixWikipage", methods=["post"])
 class FixWikipage(Resource):
     @api.expect(fixWikipageModel)
@@ -212,9 +225,10 @@ class Status(Resource):
         result = TASK_MAPPING[taskName].AsyncResult(taskId)
         # TODO: possible bug. AsyncResult is always truthy, so the abort(404) below is unreachable and unknown task IDs report PENDING. investigate and fix?
         if result:
+            state = result.state
             return {
-                "state": result.state,
-                "info": result.info,
+                "state": state,
+                "info": task_info(state, result.info),
             }
 
         abort(404)
@@ -250,10 +264,10 @@ class StatusStream(Resource):
                 sentOnce = []
 
                 while countdown:
-                    if type(result.info) is not dict:
+                    state = result.state
+                    info = task_info(state, result.info)
+                    if not isinstance(info, dict):
                         info = {}
-                    else:
-                        info = result.info
 
                     for field in sentOnce:
                         info.pop(field, None)
@@ -263,9 +277,9 @@ class StatusStream(Resource):
                             sendOnce.remove(field)
                             sentOnce.append(field)
 
-                    yield json.dumps({"state": result.state, "info": info}) + ","
+                    yield json.dumps({"state": state, "info": info}) + ","
 
-                    if result.state in ["SUCCESS", "FAILURE", "REVOKED"]:
+                    if state in ["SUCCESS", "FAILURE", "REVOKED"]:
                         break
 
                     time.sleep(1)

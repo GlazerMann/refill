@@ -97,3 +97,37 @@ describe( 'Results page with a citation that couldn\'t be expanded (red pencil i
 		await expect( modal ).toBeDisplayed();
 	} );
 } );
+
+describe( 'Results page task failures', () => {
+	it( 'shows actionable redirect and unexpected error messages', async () => {
+		const stream = await browser.mock( '**/statusStream/fixWikipage/*' );
+		const cases = [
+			{
+				info: { error: { code: 'redirect', type: 'IsRedirectPageError' } },
+				description: 'This page is a redirect. Enter the destination page instead.'
+			},
+			{
+				info: { error: { code: 'missing-page', type: 'NoPageError' } },
+				description: 'This page does not exist. Check the page name, language code, and wiki family.'
+			},
+			{
+				info: { error: { code: 'unexpected', type: 'ValueError' } },
+				description: 'The task failed with ValueError. Please report this problem and include task ID test-id.'
+			},
+			{
+				info: {},
+				description: 'The task failed without error details. Please report this problem and include task ID test-id.'
+			}
+		];
+
+		for ( const testCase of cases ) {
+			stream.respond(
+				[ { state: 'FAILURE', info: testCase.info }, { flag: 'END' } ],
+				{ headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } }
+			);
+			await browser.url( '/result/fixWikipage/test-id' );
+			await expect( $( '.progress-description' ) ).toHaveText( testCase.description );
+		}
+		await stream.restore();
+	} );
+} );

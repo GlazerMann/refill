@@ -3,6 +3,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import app as backend
+from celery import Celery
+from pywikibot.exceptions import IsRedirectPageError, NoPageError
 
 
 class TestAPI(unittest.TestCase):
@@ -86,6 +88,58 @@ class TestAPI(unittest.TestCase):
                     {"state": "SUCCESS", "info": {"result": "done"}},
                     {"flag": "END"},
                 ],
+            )
+
+    def test_failure_details_are_serialized_by_both_status_endpoints(self):
+        cases = [
+            (IsRedirectPageError(123), "redirect", "IsRedirectPageError"),
+            (NoPageError(123), "missing-page", "NoPageError"),
+            (ValueError("private diagnostic"), "unexpected", "ValueError"),
+        ]
+        for error, code, error_type in cases:
+            with self.subTest(code=code):
+                task = Mock()
+                task.AsyncResult.return_value = SimpleNamespace(
+                    state="FAILURE", info=error
+                )
+                expected = {
+                    "state": "FAILURE",
+                    "info": {"error": {"code": code, "type": error_type}},
+                }
+                with patch.dict(backend.TASK_MAPPING, {"test": task}):
+                    status = self.client.get("/status/test/id")
+                    stream = self.client.get("/statusStream/test/id")
+                    self.assertEqual(status.status_code, 200)
+                    self.assertEqual(status.json, expected)
+                    self.assertEqual(stream.json, [expected, {"flag": "END"}])
+                    self.assertNotIn("private diagnostic", status.get_data(as_text=True))
+                    self.assertNotIn("private diagnostic", stream.get_data(as_text=True))
+
+    def test_failure_without_exception_details_remains_serializable(self):
+        task = Mock()
+        task.AsyncResult.return_value = SimpleNamespace(state="FAILURE", info=None)
+        with patch.dict(backend.TASK_MAPPING, {"test": task}):
+            self.assertEqual(
+                self.client.get("/status/test/id").json,
+                {"state": "FAILURE", "info": None},
+            )
+            self.assertEqual(
+                self.client.get("/statusStream/test/id").json,
+                [{"state": "FAILURE", "info": {}}, {"flag": "END"}],
+            )
+
+    def test_serialized_celery_exception_retains_redirect_classification(self):
+        celery_app = Celery("test", backend="cache+memory://")
+        celery_app.backend.store_result(
+            "redirect-task", IsRedirectPageError(123), "FAILURE"
+        )
+        task = Mock()
+        task.AsyncResult.side_effect = celery_app.AsyncResult
+        with patch.dict(backend.TASK_MAPPING, {"test": task}):
+            response = self.client.get("/statusStream/test/redirect-task")
+            self.assertEqual(
+                response.json[0]["info"]["error"],
+                {"code": "redirect", "type": "IsRedirectPageError"},
             )
 
     def test_status_stream_sends_original_page_only_once(self):

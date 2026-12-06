@@ -63,6 +63,8 @@ and the existing tests under `www/python/src/` run in CI.
 Keep the empty `__init__.py` files in the test directories: Python 3.13's
 unittest discovery requires them to find the nested tests.
 
+Failed tasks report `info.error.code` and `info.error.type` on both status endpoints when an exception is available. The codes `redirect`, `missing-page`, and `unexpected` distinguish common page errors from other failures. Exception messages and tracebacks remain in worker logs rather than being returned by the API; use the task ID to locate them.
+
 ### How to deploy
 
 Copy `refill-api.toolforge.org/scripts/credentials.example.txt` to

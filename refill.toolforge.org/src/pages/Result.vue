@@ -38,7 +38,7 @@
 				<div v-if="loaded" class="progress-wrapper">
 					{{ msg( 'state-' + state ) }}
 					<div v-if="state !== 'SUCCESS'" class="progress-description">
-						{{ msg( 'state-' + state + '-description' ) }}
+						{{ state === 'FAILURE' ? failureDescription : msg( 'state-' + state + '-description' ) }}
 					</div>
 				</div>
 			</v-card-text>
@@ -207,6 +207,16 @@ export default {
 	computed: {
 		progressBar() {
 			return this.stepPercentage * 100;
+		},
+		failureDescription() {
+			const error = get( this.task, 'info.error', {} );
+			if ( error.code === 'redirect' || error.code === 'missing-page' ) {
+				return this.msg( 'task-error-' + error.code );
+			}
+			if ( error.code === 'unexpected' && typeof error.type === 'string' && error.type ) {
+				return this.msg( 'task-error-unexpected', error.type, this.taskId );
+			}
+			return this.msg( 'task-error-unknown', this.taskId );
 		}
 	},
 	methods: {
