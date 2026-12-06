@@ -1,3 +1,5 @@
+const http = require( 'node:http' );
+
 // opens the homepage, submits the given wikicode, and waits for the result page to load
 async function submitWikicode( wikicode ) {
 	await browser.url( '/?_=' + Date.now() );
@@ -37,7 +39,6 @@ describe( 'Results page with a citation that was expanded (green pencil icon)', 
 		const progress = await $( '.progress-wrapper' );
 		await expect( progress ).toHaveText( expect.stringContaining( 'Success' ), { wait: 120000 } );
 	} );
-
 	it( 'no Webpack runtime errors', async () => {
 		const runtimeError = await $( '#webpack-dev-server-client-overlay' );
 		await expect( runtimeError ).not.toBeExisting();
@@ -129,5 +130,75 @@ describe( 'Results page task failures', () => {
 			await expect( $( '.progress-description' ) ).toHaveText( testCase.description );
 		}
 		await stream.restore();
+	} );
+} );
+
+describe( 'Results page streaming progress', () => {
+	it( 'keeps the partial result visible while reconnecting and stops on success', async () => {
+		const info = {
+			overall: { currentTransform: 'FillRef', percentage: 0.5 },
+			transforms: { FillRef: { percentage: 0.5, metadata: { count: 1 } } },
+			changes: [],
+			errors: [],
+			origWikicode: 'Original text',
+			wikicode: 'Updated text',
+			markedWikicode: 'Updated text',
+			wikipage: {
+				path: '/w', domain: 'en.wikipedia.org', protocol: 'https',
+				upage: 'Example', editTime: '20200101000000', startTime: '20200102000000'
+			}
+		};
+		let firstResponse;
+		let secondResponse;
+		let requestCount = 0;
+		const server = http.createServer( ( request, response ) => {
+			response.writeHead( 200, {
+				'Content-Type': 'application/json',
+				'Access-Control-Allow-Origin': '*'
+			} );
+			requestCount++;
+			if ( requestCount === 1 ) {
+				firstResponse = response;
+				response.write( '[' + JSON.stringify( { state: 'PROGRESS', info } ) + ',' );
+			} else {
+				secondResponse = response;
+			}
+		} );
+		await new Promise( ( resolve ) => server.listen( 0, '127.0.0.1', resolve ) );
+		const script = await browser.addInitScript( ( port ) => {
+			const open = XMLHttpRequest.prototype.open;
+			XMLHttpRequest.prototype.open = function ( method, url, ...args ) {
+				const target = typeof url === 'string' && url.includes( '/statusStream/' ) ?
+					'http://127.0.0.1:' + port + '/stream' : url;
+				return open.call( this, method, target, ...args );
+			};
+		}, server.address().port );
+
+		try {
+			await browser.url( '/result.php?page=Example&wiki=en' );
+			await browser.waitUntil( async () => ( await browser.getUrl() ).includes( '/result/fixWikipage/' ) );
+			await expect( $( '.progress-wrapper' ) ).toHaveText( expect.stringContaining( 'not final' ) );
+			await expect( $( '#result-wikicode' ) ).toHaveValue( 'Updated text' );
+
+			firstResponse.end( '{"flag":"END"}]' );
+			await browser.waitUntil( () => secondResponse !== undefined );
+			await expect( $( '.progress-wrapper' ) ).toHaveText( expect.stringContaining( 'Processing' ) );
+			await expect( $( '#result-wikicode' ) ).toHaveValue( 'Updated text' );
+
+			secondResponse.end( JSON.stringify( [ { state: 'SUCCESS', info }, { flag: 'END' } ] ) );
+			await expect( $( '.progress-wrapper' ) ).toHaveText( 'Success' );
+			await expect( $( '.icon-wrapper .v-progress-circular' ) ).not.toBeExisting();
+			await browser.pause( 500 );
+			await expect( requestCount ).toBe( 2 );
+		} finally {
+			if ( firstResponse && !firstResponse.writableEnded ) {
+				firstResponse.end();
+			}
+			if ( secondResponse && !secondResponse.writableEnded ) {
+				secondResponse.end();
+			}
+			await script.remove();
+			await new Promise( ( resolve ) => server.close( resolve ) );
+		}
 	} );
 } );

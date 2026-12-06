@@ -25,3 +25,15 @@ describe( 'Legacy page', function () {
 		await expect( runtimeError ).not.toBeExisting();
 	} );
 } );
+
+describe( 'Legacy page with many references', function () {
+	this.timeout( 180000 );
+
+	it( 'finishes processing the Asian Games page', async () => {
+		await browser.url( '/result.php?page=Chronological_summary_of_the_2026_Asian_Games&defaults=y&nowatch=y&wiki=en' );
+		await browser.waitUntil( async () => ( await browser.getUrl() ).includes( '/result/fixWikipage/' ) );
+		await expect( $( '.progress-wrapper' ) ).toHaveText( 'Success', { wait: 120000 } );
+		await expect( $( '#result-wikicode' ) ).toHaveValue( expect.stringContaining( 'Asian Games' ) );
+		await expect( $( '.icon-wrapper .v-progress-circular' ) ).not.toBeExisting();
+	} );
+} );

@@ -40,6 +40,9 @@
 					<div v-if="state !== 'SUCCESS'" class="progress-description">
 						{{ state === 'FAILURE' ? failureDescription : msg( 'state-' + state + '-description' ) }}
 					</div>
+					<div v-if="state === 'PROGRESS' && wikicode" class="progress-description">
+						{{ msg( 'result-partial' ) }}
+					</div>
 				</div>
 			</v-card-text>
 			<v-progress-linear
@@ -224,7 +227,10 @@ export default {
 			this.loaded = false;
 			this.taskId = this.$route.params.taskId;
 			this.taskName = this.$route.params.taskName;
+			this.streamData();
+		},
 
+		streamData() {
 			// Stream status with Oboe.js
 			oboe( {
 				url: this.$config.api + '/statusStream/' + this.taskName + '/' + this.taskId
@@ -295,7 +301,7 @@ export default {
 				.done( () => {
 					if ( this.state === 'PROGRESS' ) {
 						console.log( 'Not done yet - Initiating another request' );
-						this.fetchData();
+						this.streamData();
 					}
 				} )
 				.fail( () => {

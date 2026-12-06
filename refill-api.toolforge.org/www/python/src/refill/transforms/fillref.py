@@ -24,6 +24,7 @@ class FillRef(Transform):
 
         refCount = 0
         completeCount = 0
+        processedCount = 0
         errored = False
 
         self._ctx.reportProgress("SCANNING", 0, {})
@@ -74,9 +75,10 @@ class FillRef(Transform):
                     }
                 )
 
+            processedCount += 1
             self._ctx.reportProgress(
                 "FETCHING",
-                completeCount / refCount,
+                processedCount / refCount,
                 {
                     "count": completeCount,
                 },

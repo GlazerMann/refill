@@ -11,6 +11,7 @@
 	"fixwikipage-code": "{{Identical|Code}}",
 	"fixwikipage-fam": "{{Identical|Family}}",
 	"result": "{{Identical|Result}}",
+	"result-partial": "Shown while a partial result is displayed and the task is still processing.",
 	"preferences": "Used in the header of the user preferences dialog",
 	"preferences-button": "Label of the button leading to the user preferences dialog",
 	"preferences-addAccessDates": "Label of a user preference toggle. Used in the user preferences dialog.",

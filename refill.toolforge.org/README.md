@@ -4,6 +4,8 @@
 
 Our front end is written in the Vue.js JavaScript framework. It is fairly simple. The first screen asks for a wiki page or wikicode, then the second page loads that wikicode and sends it to the back end (https://refill-api.toolforge.org/) via an API query, then streams the response. The user can then click a button that takes them to Wikipedia to preview an edit containing ReFill's suggested changes.
 
+While a job is processing, the displayed diff is a partial result and can still change. The frontend reconnects to the status stream as needed without reloading the result page.
+
 Translations and translatewiki.net synchronization are documented in [messages/README.md](../messages/README.md).
 
 ### Entry points

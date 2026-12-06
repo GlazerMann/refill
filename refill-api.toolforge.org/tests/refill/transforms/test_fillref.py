@@ -52,6 +52,32 @@ class TestFillRef(ContextTestCase):
         self.assertIn("RFLe0LFR", result)
         self.assertEqual(self.context.errors[0]["type"], "NoTitleError")
 
+    def test_failed_references_count_as_processed_progress(self):
+        inputWikitext = (
+            "<ref>https://example.org/success</ref>"
+            "<ref>https://example.org/failure</ref>"
+        )
+        parser = Mock()
+
+        def add_title(citation):
+            if citation.url.endswith("/success"):
+                citation.title = "Example"
+
+        parser.apply.side_effect = add_title
+        with patch("refill.transforms.fillref.DefaultChain", [parser]), patch.object(
+            self.context, "reportProgress", wraps=self.context.reportProgress
+        ) as report_progress:
+            self.apply(FillRef(self.context), inputWikitext)
+
+        fetching = [
+            call.args
+            for call in report_progress.call_args_list
+            if call.args[0] == "FETCHING"
+        ]
+        self.assertEqual([call[1] for call in fetching], [0.5, 1])
+        self.assertEqual(fetching[-1][2]["count"], 1)
+        self.assertEqual(len(self.context.errors), 1)
+
     def test_retrieved_citations_are_not_changed(self):
         transform = FillRef(self.context)
         with patch("refill.transforms.fillref.DefaultChain", []):

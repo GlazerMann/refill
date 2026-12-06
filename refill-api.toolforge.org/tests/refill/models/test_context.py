@@ -101,3 +101,27 @@ class TestContext(unittest.TestCase):
                 "startTime": "20200102030405",
             },
         )
+
+    def test_page_start_time_is_fetched_once_per_attached_page(self):
+        context = self.context
+        site = Mock()
+        site.getcurrenttimestamp.return_value = "20200102030405"
+        page = Mock(site=site)
+        context.attachPage(page)
+
+        class Noop:
+            def apply(self, wikicode):
+                context.reportProgress("RUNNING", 0.5, {})
+
+        context.attachTask(Mock())
+        context.transforms = [Noop()]
+        context.applyTransforms("text")
+        first_result = context.getResult()
+        self.assertEqual(first_result["wikipage"]["startTime"], "20200102030405")
+        self.assertEqual(site.getcurrenttimestamp.call_count, 1)
+
+        site.getcurrenttimestamp.return_value = "20200203040506"
+        context.attachPage(page)
+        second_result = context.getResult()
+        self.assertEqual(second_result["wikipage"]["startTime"], "20200203040506")
+        self.assertEqual(site.getcurrenttimestamp.call_count, 2)

@@ -20,6 +20,7 @@ class Context:
         """
         self._task = None
         self._page = None
+        self._startTime = None
 
         self.preferences = {}
         self.changes = []
@@ -46,6 +47,7 @@ class Context:
     def attachPage(self, page):
         """Attach a pywikibot page"""
         self._page = page
+        self._startTime = None
 
     def setPreferences(self, preferences):
         """Set user preferences"""
@@ -153,6 +155,8 @@ class Context:
         if self._page:
             site = self._page.site
             family = site.family
+            if self._startTime is None:
+                self._startTime = site.getcurrenttimestamp()
             wikipage = {
                 "fam": family.name,
                 "code": site.code,
@@ -163,7 +167,7 @@ class Context:
                 "path": site.path(),
                 "protocol": site.protocol(),
                 "editTime": self._page.latest_revision.timestamp.totimestampformat(),
-                "startTime": site.getcurrenttimestamp(),
+                "startTime": self._startTime,
             }
         else:
             wikipage = {}
