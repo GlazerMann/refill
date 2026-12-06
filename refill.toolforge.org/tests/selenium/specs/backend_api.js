@@ -199,6 +199,12 @@ function createBackendApiSuite( backendUrl ) {
 			it( 'converts complex wikicode and reports one citation error', async () => {
 				await browser.url( backendUrl + '/' );
 
+				const formatAccessDate = ( date ) => date.toLocaleDateString( 'en-US', {
+					timeZone: 'UTC',
+					year: 'numeric',
+					month: 'long',
+					day: 'numeric'
+				} );
 				const wikicode = [
 					'Test 1.',
 					'',
@@ -220,17 +226,18 @@ function createBackendApiSuite( backendUrl ) {
 					'',
 					'<ref>https://apnews.com/article/trump-press-secretary-un-mike-waltz-65505a7128b82541f350eb46179e995c</ref>',
 					'',
-					'<ref>{{Cite web|url=https://www.theguardian.com/world/2026/dec/05/iran-reopen-strait-of-hormuz-us-accepts-nuclear-rights-says-un-secretary-general|title=Iran may reopen strait of Hormuz if US accepts its nuclear rights, says UN secretary general &#124; US-Israel war on Iran &#124; The Guardian|accessdate=December 5, 2026}}</ref>',
+					'<ref>{{Cite web|url=https://www.theguardian.com/world/2026/dec/05/iran-reopen-strait-of-hormuz-us-accepts-nuclear-rights-says-un-secretary-general|title=Iran may reopen strait of Hormuz if US accepts its nuclear rights, says UN secretary general &#124; US-Israel war on Iran &#124; The Guardian|accessdate=ACCESS_DATE}}</ref>',
 					'',
-					'<ref>{{Cite web|url=https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786|title=Nvidia’s board faces new threat from Congress|website=POLITICO|accessdate=December 5, 2026}}</ref>',
+					'<ref>{{Cite web|url=https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786|title=Nvidia’s board faces new threat from Congress|website=POLITICO|accessdate=ACCESS_DATE}}</ref>',
 					'',
-					'<ref>{{Cite journal|url=https://pubmed.ncbi.nlm.nih.gov/33400058|title=Recent Developments on Therapeutic and Diagnostic Approaches for COVID-19|first1=Joydeb|last1=Majumder|first2=Tamara|last2=Minko|date=January 5, 2021|journal=The AAPS journal|volume=23|issue=1|pages=14|accessdate=December 5, 2026|via=PubMed|doi=10.1208/s12248-020-00532-2|pmid=33400058|pmc=7784226}}</ref>',
+					'<ref>{{Cite journal|url=https://pubmed.ncbi.nlm.nih.gov/33400058|title=Recent Developments on Therapeutic and Diagnostic Approaches for COVID-19|first1=Joydeb|last1=Majumder|first2=Tamara|last2=Minko|date=January 5, 2021|journal=The AAPS journal|volume=23|issue=1|pages=14|accessdate=ACCESS_DATE|via=PubMed|doi=10.1208/s12248-020-00532-2|pmid=33400058|pmc=7784226}}</ref>',
 					'',
 					'Test 2.',
 					'',
 					'== References ==',
 					'{{Reflist}}'
 				].join( '\n' );
+				const accessDateAtStart = formatAccessDate( new Date() );
 				const submission = await requestApi( '/fixWikipage', 'POST', {
 					page: 'Test',
 					code: 'en',
@@ -244,10 +251,19 @@ function createBackendApiSuite( backendUrl ) {
 
 				await expect( submission.status ).toBe( HTTP_STATUS_ACCEPTED );
 				const response = await waitForTaskResult( submission.data );
+				const validAccessDates = [ accessDateAtStart, formatAccessDate( new Date() ) ];
 
 				await expect( response.status ).toBe( HTTP_STATUS_OK );
 				await expect( response.data.state ).toBe( 'SUCCESS' );
-				await expect( response.data.info.wikicode ).toBe( expectedWikicode );
+				const accessDates = [ ...response.data.info.wikicode.matchAll( /\|accessdate=([^|}]+)/g ) ];
+				await expect( accessDates ).toHaveLength( 3 );
+				for ( const accessDate of accessDates ) {
+					await expect( validAccessDates ).toContain( accessDate[ 1 ] );
+				}
+				const normalizedWikicode = response.data.info.wikicode.replace(
+					/\|accessdate=[^|}]+/g, '|accessdate=ACCESS_DATE'
+				);
+				await expect( normalizedWikicode ).toBe( expectedWikicode );
 				await expect( response.data.info.changes.length ).toBe( 3 );
 				await expect( response.data.info.errors.length ).toBe( 1 );
 			} );
