@@ -1,3 +1,5 @@
+# isort: skip_file
+# Keep the parser imports in their original order.
 from .parseurl import ParseURL
 from .download import Download
 from .detectdeadlink import DetectDeadLink
@@ -21,25 +23,19 @@ DefaultChain = [
     ParseURL(),
     Download(),
     DetectDeadLink(),
-
     Title(),
-
     # Archives
-    ArchiveIs(), # archive.is and friends
-
+    ArchiveIs(),  # archive.is and friends
     # Citoid
     Citoid(),
-
     # Data cleaning
     BadAuthors(),
     BadDates(),
     ParseSpecial(),
-
     # RIS providers
     DOI(),
     NCBI(),
     JSTOR(),
     RIS(),
-
     ArXiv(),
 ]
