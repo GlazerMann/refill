@@ -2,6 +2,7 @@ import unittest
 
 from refill.utils import Parser, Utils, session
 from refill.utils.parser import Parser as ParserImpl
+from refill.utils.useragent import USER_AGENT
 from refill.utils.utils import Utils as UtilsImpl
 
 
@@ -12,7 +13,4 @@ class TestUtilsPackage(unittest.TestCase):
 
     def test_session_uses_default_timeout_and_user_agent(self):
         self.assertEqual(session.get.keywords["timeout"], (5, 10))
-        self.assertEqual(
-            session.headers["User-Agent"],
-            "reFill/2 (https://en.wikipedia.org/wiki/User:Zhaofeng_Li/reFill)",
-        )
+        self.assertEqual(session.headers["User-Agent"], USER_AGENT)

@@ -6,12 +6,15 @@ from celery.utils.log import get_task_logger
 
 from .models import Context
 from .transforms import FillExternal, FillRef, MergeRef
+from .utils.useragent import PYWIKIBOT_USER_AGENT_FORMAT
 
 os.environ.setdefault("PYWIKIBOT_NO_USER_CONFIG", "2")
 os.environ.setdefault("CELERY_CONFIG_MODULE", "celeryconfig")
 
 import mwparserfromhell  # noqa: E402,F401
 import pywikibot  # noqa: E402
+
+pywikibot.config.user_agent_format = PYWIKIBOT_USER_AGENT_FORMAT
 
 logging = get_task_logger("refill2")
 app = Celery("tasks")

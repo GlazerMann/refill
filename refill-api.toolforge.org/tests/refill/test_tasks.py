@@ -3,9 +3,15 @@ from unittest.mock import patch
 
 from celery.exceptions import Ignore
 from refill import tasks
+from refill.utils.useragent import PYWIKIBOT_USER_AGENT_FORMAT
 
 
 class TestTasks(unittest.TestCase):
+    def test_pywikibot_is_configured_with_the_tool_user_agent(self):
+        self.assertEqual(
+            tasks.pywikibot.config.user_agent_format, PYWIKIBOT_USER_AGENT_FORMAT
+        )
+
     @patch("refill.tasks.FillExternal")
     @patch("refill.tasks.FillRef")
     @patch("refill.tasks.MergeRef")
