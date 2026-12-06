@@ -45,3 +45,14 @@ class TestMergeRef(ContextTestCase):
         refs = mwparserfromhell.parse(result).filter_tags()
         self.assertEqual(str(refs[1].get("name").value), "auto1")
         self.assertEqual(str(refs[2].get("name").value), "auto1")
+
+    def test_self_closing_references_follow_merged_names(self):
+        inputWikitext = (
+            '<ref>A</ref> <ref name="x">A</ref> '
+            '<ref name="long"/> <ref name="long">A</ref>'
+        )
+        expectedWikitext = (
+            '<ref name="x">A</ref> <ref name="x"/> <ref name="x"/> <ref name="x"/>'
+        )
+        result = self.apply(MergeRef(self.context), inputWikitext)
+        self.assertEqual(result, expectedWikitext)
