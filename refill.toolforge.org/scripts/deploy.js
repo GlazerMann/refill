@@ -7,7 +7,7 @@
  *   4. Upload the contents of the local dist/ directory into ~/public_html/
  *   5. Upload .lighttpd.conf into the tool account's home directory
  *
- * Usage: npm run deploy [-- --skip-build] [-- --dry-run]
+ * Usage: npm run deploy
  *
  * Requires Node 18+ and the OpenSSH client (ssh) plus tar on your PATH.
  * Credentials are read from scripts/credentials.txt (copy scripts/credentials.example.txt).
@@ -22,19 +22,6 @@ const path = require( 'path' );
 const { spawn, spawnSync } = require( 'child_process' );
 
 class Deploy {
-	constructor() {
-		this.args = new Set( process.argv.slice( 2 ) );
-		this.skipBuild = this.args.has( '--skip-build' );
-		this.dryRun = this.args.has( '--dry-run' );
-		this.frontendDir = path.resolve( __dirname, '..' );
-		this.distDir = path.join( this.frontendDir, 'dist' );
-		this.lighttpdConfigPath = path.join( this.frontendDir, '.lighttpd.conf' );
-		this.credentialsPath = path.join( __dirname, 'credentials.txt' );
-		this.sshEnv = process.env;
-		this.askpass = null;
-		this.keyCopyDir = null;
-	}
-
 	async execute() {
 		// ssh runs this script as its SSH_ASKPASS helper (see makeAskpass) to get the key passphrase.
 		if ( this.args.has( '--askpass' ) ) {
@@ -44,19 +31,12 @@ class Deploy {
 
 		const creds = this.loadCredentials();
 
-		if ( !this.skipBuild ) {
-			this.build();
-		}
+		this.build();
 		if ( !fs.existsSync( path.join( this.distDir, 'index.html' ) ) ) {
-			this.fail( `${ this.distDir } does not contain a build (no index.html). Run without --skip-build.` );
+			this.fail( `${ this.distDir } does not contain a build (no index.html).` );
 		}
 		if ( !fs.existsSync( this.lighttpdConfigPath ) ) {
 			this.fail( `${ this.lighttpdConfigPath } does not exist.` );
-		}
-
-		if ( this.dryRun ) {
-			console.log( `Dry run: would wipe ~/public_html/ for tool "${ creds.TOOLFORGE_TOOL_NAME }", upload ${ this.distDir }, and upload ${ this.lighttpdConfigPath } to ~/.` );
-			return;
 		}
 
 		await this.setupPassphrase();
@@ -71,6 +51,17 @@ class Deploy {
 				fs.rmSync( this.keyCopyDir, { recursive: true, force: true } );
 			}
 		}
+	}
+
+	constructor() {
+		this.args = new Set( process.argv.slice( 2 ) );
+		this.frontendDir = path.resolve( __dirname, '..' );
+		this.distDir = path.join( this.frontendDir, 'dist' );
+		this.lighttpdConfigPath = path.join( this.frontendDir, '.lighttpd.conf' );
+		this.credentialsPath = path.join( __dirname, 'credentials.txt' );
+		this.sshEnv = process.env;
+		this.askpass = null;
+		this.keyCopyDir = null;
 	}
 
 	fail( message ) {

@@ -18,23 +18,17 @@ function temporaryDirectory( name ) {
 	return fs.mkdtempSync( path.join( os.tmpdir(), name ) );
 }
 
-function existsBuiltOutput( file ) {
-	return file.endsWith( 'index.html' ) || file.endsWith( '.lighttpd.conf' );
-}
-
 describe( 'Deploy', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 	} );
 
-	test( 'reads deployment flags and config paths in the constructor', () => {
+	test( 'reads config paths in the constructor', () => {
 		const originalArgv = process.argv;
-		process.argv = [ 'node', 'deploy.js', '--skip-build', '--dry-run' ];
+		process.argv = [ 'node', 'deploy.js' ];
 		const deploy = new Deploy();
 		process.argv = originalArgv;
 
-		expect( deploy.skipBuild ).toBe( true );
-		expect( deploy.dryRun ).toBe( true );
 		expect( deploy.frontendDir ).toBe( path.resolve( __dirname, '..' ) );
 		expect( deploy.distDir ).toBe( path.join( deploy.frontendDir, 'dist' ) );
 		expect( deploy.credentialsPath ).toBe( path.join( __dirname, 'credentials.txt' ) );
@@ -121,23 +115,22 @@ describe( 'Deploy', () => {
 		expect( deploy.remote ).toHaveBeenNthCalledWith( 4, creds, 'ls -la ~/public_html' );
 	} );
 
-	test( 'execute performs a dry run without prompting or deploying', async () => {
+	test( 'execute builds, prompts, secures the key, and deploys', async () => {
 		const deploy = new Deploy();
-		deploy.skipBuild = true;
-		deploy.dryRun = true;
 		deploy.loadCredentials = jest.fn().mockReturnValue( { TOOLFORGE_TOOL_NAME: 'novem-test' } );
-		deploy.setupPassphrase = jest.fn();
-		deploy.deploy = jest.fn();
-		const existsSpy = jest.spyOn( fs, 'existsSync' ).mockImplementation( existsBuiltOutput );
-		const logSpy = jest.spyOn( console, 'log' ).mockImplementation( () => undefined );
+		deploy.build = jest.fn();
+		deploy.setupPassphrase = jest.fn().mockResolvedValue();
+		deploy.secureKeyIfNeeded = jest.fn();
+		deploy.deploy = jest.fn().mockResolvedValue();
+		const existsSpy = jest.spyOn( fs, 'existsSync' ).mockReturnValue( true );
 
 		await deploy.execute();
 
-		expect( logSpy ).toHaveBeenCalledWith( expect.stringContaining( 'Dry run:' ) );
-		expect( deploy.setupPassphrase ).not.toHaveBeenCalled();
-		expect( deploy.deploy ).not.toHaveBeenCalled();
+		expect( deploy.build ).toHaveBeenCalled();
+		expect( deploy.setupPassphrase ).toHaveBeenCalled();
+		expect( deploy.secureKeyIfNeeded ).toHaveBeenCalled();
+		expect( deploy.deploy ).toHaveBeenCalled();
 
-		logSpy.mockRestore();
 		existsSpy.mockRestore();
 	} );
 
