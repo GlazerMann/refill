@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /*
  * Deploys the ReFill front end to Toolforge, following README.md -> "How to deploy":
- *   1. npm install && npm run build (locally)
+ *   1. Optionally run npm install, then npm run build (locally)
  *   2. SSH into login.toolforge.org and `become` the tool account
  *   3. Delete everything in ~/public_html/
  *   4. Upload the contents of the local dist/ directory into ~/public_html/
  *   5. Upload .lighttpd.conf into the tool account's home directory
  *
- * Usage: npm run deploy
+ * Usage: npm run deploy [-- --npm-install]
  *
  * Requires Node 18+ and the OpenSSH client (ssh) plus tar on your PATH.
  * Credentials are read from scripts/credentials.txt (copy scripts/credentials.example.txt).
@@ -31,7 +31,10 @@ class Deploy {
 
 		const creds = this.loadCredentials();
 
-		this.build();
+		if ( this.args.has( '--npm-install' ) ) {
+			this.run( 'npm install', this.frontendDir );
+		}
+		this.run( 'npm run build', this.frontendDir );
 		if ( !fs.existsSync( path.join( this.distDir, 'index.html' ) ) ) {
 			this.fail( `${ this.distDir } does not contain a build (no index.html).` );
 		}
@@ -186,11 +189,6 @@ class Deploy {
 		if ( result.status !== 0 ) {
 			this.fail( `${ commandLine } failed.` );
 		}
-	}
-
-	build() {
-		this.run( 'npm install', this.frontendDir );
-		this.run( 'npm run build', this.frontendDir );
 	}
 
 	// Logs into Toolforge over SSH, becomes the tool account, and runs a command.

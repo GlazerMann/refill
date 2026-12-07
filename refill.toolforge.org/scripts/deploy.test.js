@@ -78,22 +78,37 @@ describe( 'Deploy', () => {
 		fs.rmSync( temp, { recursive: true, force: true } );
 	} );
 
-	test( 'build runs install before the production build', () => {
+	test.each( [
+		[ [], [ 'npm run build' ] ],
+		[ [ '--npm-install' ], [ 'npm install', 'npm run build' ] ]
+	] )( 'deploy with arguments %j runs build commands %j', async ( args, commands ) => {
 		spawnSync.mockReturnValue( { status: 0 } );
-		const deploy = new Deploy();
+		const originalArgv = process.argv;
+		let deploy;
+		try {
+			process.argv = [ 'node', 'deploy.js', ...args ];
+			deploy = new Deploy();
+		} finally {
+			process.argv = originalArgv;
+		}
+		deploy.loadCredentials = jest.fn().mockReturnValue( { TOOLFORGE_TOOL_NAME: 'example' } );
+		deploy.setupPassphrase = jest.fn().mockResolvedValue();
+		deploy.secureKeyIfNeeded = jest.fn();
+		deploy.deploy = jest.fn().mockResolvedValue();
+		const existsSpy = jest.spyOn( fs, 'existsSync' ).mockReturnValue( true );
+		const logSpy = jest.spyOn( console, 'log' ).mockImplementation( () => {} );
 
-		deploy.build();
+		try {
+			await deploy.execute();
 
-		expect( spawnSync ).toHaveBeenNthCalledWith( 1, 'npm install', {
-			cwd: deploy.frontendDir,
-			stdio: 'inherit',
-			shell: true
-		} );
-		expect( spawnSync ).toHaveBeenNthCalledWith( 2, 'npm run build', {
-			cwd: deploy.frontendDir,
-			stdio: 'inherit',
-			shell: true
-		} );
+			expect( spawnSync.mock.calls ).toEqual( commands.map( ( command ) => [
+				command, { cwd: deploy.frontendDir, stdio: 'inherit', shell: true }
+			] ) );
+			expect( deploy.deploy ).toHaveBeenCalledTimes( 1 );
+		} finally {
+			existsSpy.mockRestore();
+			logSpy.mockRestore();
+		}
 	} );
 
 	test( 'deploy wipes public_html, uploads both archives, and verifies the upload', async () => {
@@ -118,7 +133,7 @@ describe( 'Deploy', () => {
 	test( 'execute builds, prompts, secures the key, and deploys', async () => {
 		const deploy = new Deploy();
 		deploy.loadCredentials = jest.fn().mockReturnValue( { TOOLFORGE_TOOL_NAME: 'novem-test' } );
-		deploy.build = jest.fn();
+		deploy.run = jest.fn();
 		deploy.setupPassphrase = jest.fn().mockResolvedValue();
 		deploy.secureKeyIfNeeded = jest.fn();
 		deploy.deploy = jest.fn().mockResolvedValue();
@@ -126,7 +141,7 @@ describe( 'Deploy', () => {
 
 		await deploy.execute();
 
-		expect( deploy.build ).toHaveBeenCalled();
+		expect( deploy.run ).toHaveBeenCalledWith( 'npm run build', deploy.frontendDir );
 		expect( deploy.setupPassphrase ).toHaveBeenCalled();
 		expect( deploy.secureKeyIfNeeded ).toHaveBeenCalled();
 		expect( deploy.deploy ).toHaveBeenCalled();
