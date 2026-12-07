@@ -2,9 +2,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from refill.dataparsers import Download
-from refill.models import Citation
+from refill.dataparsers import Citoid, Download, ParseURL
+from refill.models import Citation, Context
+from refill.transforms import FillRef
 from refill.utils.errors import FetchError
+from refill.utils.http import CitationResponseTooLarge
 from requests.exceptions import SSLError
 
 
@@ -24,6 +26,26 @@ class TestDownload(unittest.TestCase):
         citation = Citation(url="https://example.org")
         Download().apply(citation)
         self.assertNotIn("downloaded", citation.raw)
+
+    @patch("refill.dataparsers.download.session.get")
+    def test_oversize_download_leaves_citoid_available(self, get):
+        get.side_effect = [
+            CitationResponseTooLarge("fixture exceeded limit"),
+            SimpleNamespace(
+                status_code=200,
+                json=lambda: [{"itemType": "webpage", "title": "Metadata title"}],
+            ),
+        ]
+        context = Context()
+        self.addCleanup(context.executor.shutdown)
+        context.transforms = [FillRef(context)]
+        chain = [ParseURL(), Download(), Citoid()]
+        with patch("refill.transforms.fillref.DefaultChain", chain):
+            context.applyTransforms("<ref>https://example.org/document</ref>")
+        result = context.getResult()
+        self.assertEqual(result["errors"], [])
+        self.assertIn("|title=Metadata title", result["wikicode"])
+        self.assertTrue(get.call_args.args[0].startswith(Citoid.ENDPOINT + "/"))
 
     @patch(
         "refill.dataparsers.download.session.get",

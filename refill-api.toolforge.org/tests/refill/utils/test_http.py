@@ -1,8 +1,11 @@
+import socket
+import ssl
 import unittest
 from unittest.mock import Mock, patch
 
-from refill.utils.http import CitationHTTP, CitationHTTPError
+from refill.utils.http import CitationHTTP, CitationResponseTooLarge
 from requests import Response
+from requests.exceptions import ConnectionError, SSLError
 from requests.structures import CaseInsensitiveDict
 
 
@@ -41,13 +44,11 @@ class TestCitationHTTP(unittest.TestCase):
             ):
                 reply = response("https://example.org/", headers=headers, chunks=chunks)
                 with patch.object(self.client._adapter, "send", return_value=reply):
-                    with self.assertRaises(CitationHTTPError):
+                    with self.assertRaises(CitationResponseTooLarge):
                         self.client.get(reply.url)
                 reply.raw.close.assert_called_once()
 
     def test_connections_use_the_vetted_socket_address_and_keep_the_hostname(self):
-        import socket
-
         from refill.utils.http import _PublicHTTPSConnection
 
         connection = _PublicHTTPSConnection("example.org", port=443, timeout=1)
@@ -62,3 +63,52 @@ class TestCitationHTTP(unittest.TestCase):
         resolve.assert_called_once_with("example.org", 443, type=socket.SOCK_STREAM)
         create_socket.return_value.connect.assert_called_once_with(address)
         self.assertEqual(connection.host, "example.org")
+
+    def test_redirect_resolving_to_nonpublic_address_is_rejected_before_connect(self):
+        first = response(
+            "http://example.org/start",
+            status=302,
+            headers={"Location": "http://blocked.example.org/end"},
+        )
+        original_send = self.client._adapter.send
+
+        def send(request, **options):
+            if request.url == first.url:
+                return first
+            return original_send(request, **options)
+
+        with (
+            patch.object(self.client._adapter, "send", side_effect=send),
+            patch("refill.utils.http.socket.getaddrinfo") as resolve,
+            patch("refill.utils.http.socket.socket") as create_socket,
+        ):
+            resolve.return_value = [
+                (
+                    socket.AF_INET,
+                    socket.SOCK_STREAM,
+                    socket.IPPROTO_TCP,
+                    "",
+                    ("127.0.0.1", 80),
+                )
+            ]
+            with self.assertRaisesRegex(ConnectionError, "no public address"):
+                self.client.get(first.url)
+        resolve.assert_called_once_with(
+            "blocked.example.org", 80, type=socket.SOCK_STREAM
+        )
+        create_socket.assert_not_called()
+        first.raw.close.assert_called_once()
+
+    def test_certificate_verification_failure_is_fatal(self):
+        with (
+            patch("refill.utils.http._PublicHTTPSConnection._new_conn"),
+            patch("urllib3.connection.ssl_wrap_socket", autospec=True) as wrap,
+        ):
+            wrap.side_effect = ssl.SSLCertVerificationError(
+                "fixture certificate rejected"
+            )
+            with self.assertRaisesRegex(SSLError, "certificate rejected"):
+                self.client.get("https://example.org/")
+        options = wrap.call_args.kwargs
+        self.assertEqual(options["server_hostname"], "example.org")
+        self.assertEqual(options["ssl_context"].verify_mode, ssl.CERT_REQUIRED)

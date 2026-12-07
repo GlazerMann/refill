@@ -24,6 +24,10 @@ class CitationHTTPError(RequestException):
     """The requested URL or response exceeded the citation fetch policy."""
 
 
+class CitationResponseTooLarge(CitationHTTPError):
+    """A response body exceeded the citation fetch byte limit."""
+
+
 def _is_public(address):
     ip = ipaddress.ip_address(address)
     if isinstance(ip, ipaddress.IPv6Address):
@@ -145,13 +149,19 @@ class CitationHTTP:
         declared_size = response.headers.get("Content-Length", "")
         if declared_size.isascii() and declared_size.isdigit():
             if len(declared_size.lstrip("0")) > len(str(MAX_RESPONSE_BYTES)):
-                raise CitationHTTPError("Citation response exceeded the byte limit")
+                raise CitationResponseTooLarge(
+                    "Citation response exceeded the byte limit"
+                )
             if int(declared_size.lstrip("0") or "0") > MAX_RESPONSE_BYTES:
-                raise CitationHTTPError("Citation response exceeded the byte limit")
+                raise CitationResponseTooLarge(
+                    "Citation response exceeded the byte limit"
+                )
 
         body = bytearray()
         for chunk in response.iter_content(chunk_size=CHUNK_SIZE):
             if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
-                raise CitationHTTPError("Citation response exceeded the byte limit")
+                raise CitationResponseTooLarge(
+                    "Citation response exceeded the byte limit"
+                )
             body.extend(chunk)
         return bytes(body)

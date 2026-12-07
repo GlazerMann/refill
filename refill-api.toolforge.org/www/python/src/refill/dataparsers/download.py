@@ -4,6 +4,7 @@ from requests.exceptions import SSLError
 from ..models import Citation
 from ..utils import session
 from ..utils.errors import FetchError
+from ..utils.http import CitationResponseTooLarge
 
 
 class Download:
@@ -21,6 +22,9 @@ class Download:
 
         try:
             response = session.get(citation.url)
+        except CitationResponseTooLarge:
+            # Metadata providers can still identify the citation without its body.
+            return citation
         except SSLError:
             raise FetchError(
                 citation.url,
