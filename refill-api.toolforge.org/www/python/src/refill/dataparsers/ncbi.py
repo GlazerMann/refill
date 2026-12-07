@@ -1,5 +1,6 @@
 from ..models import Citation
 from ..utils import session
+from ..utils.encoding import decode_ris
 
 
 class NCBI:
@@ -30,6 +31,6 @@ class NCBI:
         if response.status_code != 200:
             return citation
 
-        citation.raw["ris"] = response.text
+        citation.raw["ris"] = decode_ris(response)
 
         return citation

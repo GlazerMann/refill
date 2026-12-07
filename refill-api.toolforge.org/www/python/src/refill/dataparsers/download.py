@@ -1,17 +1,16 @@
-import socket
-import threading
-
 from bs4 import BeautifulSoup
 from requests.exceptions import SSLError
 
 from ..models import Citation
 from ..utils import session
+from ..utils.encoding import declared_charset
 from ..utils.errors import FetchError
+from ..utils.http import CitationResponseTimeout, CitationResponseTooLarge
 
-# The session timeout applies to each socket read, so a server that keeps
-# trickling bytes can hold a download open forever. Bound the whole body.
-MAX_DOWNLOAD_SECONDS = 30
-MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024
+
+def _is_pdf(response):
+    media_type = response.headers.get("Content-Type", "").split(";", 1)[0]
+    return media_type.strip().lower() == "application/pdf"
 
 
 class Download:
@@ -19,59 +18,36 @@ class Download:
         pass
 
     def apply(self, citation: Citation) -> Citation:
-        """Apply the data parser on the Citation
-        Keep in mind that data parsers transform the Citation
-        in place.
-        """
-
+        """Fetch citation headers and read the body only if needed."""
         if "url" not in citation:
             return citation
 
         try:
-            response = session.get(citation.url, stream=True)
-        except SSLError:
-            raise FetchError(
+            response = session.get(
                 citation.url,
-                {
-                    "type": "SSLError",
-                },
+                wants_body=lambda reply: reply.status_code == 200
+                and not _is_pdf(reply),
             )
+        except CitationResponseTooLarge:
+            # Other providers can still supply metadata for this URL.
+            return citation
+        except CitationResponseTimeout as error:
+            raise FetchError(citation.url, {"type": "Timeout"}) from error
+        except SSLError as error:
+            raise FetchError(citation.url, {"type": "SSLError"}) from error
 
         if response.status_code != 200:
-            response.close()
             return citation
 
-        outcome = {}
-
-        def read_body():
-            try:
-                outcome["body"] = response.raw.read(
-                    MAX_DOWNLOAD_BYTES, decode_content=True
-                )
-            except Exception as e:
-                outcome["error"] = e
-
-        # A blocked socket read can't be interrupted, so read in a helper
-        # thread and stop waiting for it once the deadline passes.
-        reader = threading.Thread(target=read_body, daemon=True)
-        reader.start()
-        reader.join(MAX_DOWNLOAD_SECONDS)
-        if reader.is_alive():
-            connection = getattr(response.raw, "_connection", None)
-            sock = getattr(connection, "sock", None)
-            try:
-                sock.shutdown(socket.SHUT_RDWR)
-            except Exception:
-                pass
-            raise FetchError(citation.url, {"type": "Timeout"})
-        response.close()
-        if "error" in outcome:
-            raise outcome["error"]
-
-        response._content = outcome["body"]
-        response._content_consumed = True
-
         citation.raw["downloaded"] = response
-        citation.raw["soup"] = BeautifulSoup(response.text, "html.parser")
+        citation.raw["downloaded_source_url"] = citation.url
+        if _is_pdf(response):
+            citation.raw["pdf_urls"] = (citation.url, response.url)
+        else:
+            citation.raw["soup"] = BeautifulSoup(
+                response.content,
+                "html.parser",
+                from_encoding=declared_charset(response),
+            )
 
         return citation

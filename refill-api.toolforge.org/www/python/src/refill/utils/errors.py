@@ -11,6 +11,10 @@ class NoTitleError(Exception):
         self.type = "notitle"
 
 
+class MissingArchiveDateError(Exception):
+    pass
+
+
 # TODO: dead code. remove?
 class ErrorPageError(Exception):
     def __init__(self, url):
@@ -36,3 +40,7 @@ class UnknownError(Exception):
     def __init__(self, url):
         super().__init__(url)
         self.type = "unknown"
+
+
+class MissingPdfTitleError(NoTitleError):
+    """The reference points to a PDF with no usable citation title."""

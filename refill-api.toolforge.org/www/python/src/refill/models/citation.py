@@ -129,6 +129,17 @@ class Citation:
             if value:
                 self._data[key] = value
 
+    def copy_for_enrichment(self):
+        """Copy mutable field containers before applying an optional provider."""
+        citation = Citation()
+        citation._data = {
+            field: value.copy() if isinstance(value, (dict, list)) else value
+            for field, value in self._data.items()
+        }
+        citation._originalFields = self._originalFields.copy()
+        citation._originalFrozen = self._originalFrozen
+        return citation
+
     def freezeOriginal(self):
         self._originalFrozen = True
 

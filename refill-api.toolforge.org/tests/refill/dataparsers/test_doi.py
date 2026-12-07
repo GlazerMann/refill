@@ -9,7 +9,9 @@ from refill.models import Citation
 class TestDOI(unittest.TestCase):
     @patch("refill.dataparsers.doi.session.get")
     def test_original_doi_fetches_ris(self, get):
-        get.return_value = SimpleNamespace(status_code=200, text="TY  - JOUR")
+        get.return_value = SimpleNamespace(
+            status_code=200, headers={}, content=b"TY  - JOUR"
+        )
         citation = Citation(doi="10.1/test")
         DOI().apply(citation)
         get.assert_called_once_with(

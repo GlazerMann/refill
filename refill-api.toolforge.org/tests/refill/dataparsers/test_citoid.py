@@ -101,6 +101,19 @@ class TestCitoid(unittest.TestCase):
         self.assertEqual(citation.title, "")
 
     @patch("refill.dataparsers.citoid.session.get")
+    def test_other_unsupported_responses_do_not_identify_a_pdf(self, get):
+        for details in ({"contentType": "image/png"}, [], None):
+            with self.subTest(details=details):
+                get.return_value = Mock(status_code=415)
+                if details is None:
+                    get.return_value.json.side_effect = ValueError("Invalid JSON")
+                else:
+                    get.return_value.json.return_value = details
+                citation = parsed_citation("https://example.org/report.pdf")
+                self.assertIs(Citoid().apply(citation), citation)
+                self.assertNotIn("pdf_urls", citation.raw)
+
+    @patch("refill.dataparsers.citoid.session.get")
     def test_keeps_good_fields_around_malformed_fields(self, get):
         get.return_value.status_code = 200
         get.return_value.json.return_value = [
