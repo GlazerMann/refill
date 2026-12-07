@@ -66,6 +66,7 @@ const DefaultPreferences = {
 };
 
 export default {
+	emits: [ 'language-saved' ],
 	data() {
 		return {
 			dialog: false,
@@ -93,6 +94,7 @@ export default {
 				this.languageError = this.msg( 'preferences-interface-language-error' );
 				return;
 			}
+			this.$emit( 'language-saved', this.interfaceLanguage );
 			this.dialog = false;
 		},
 		async loadPreferences() {

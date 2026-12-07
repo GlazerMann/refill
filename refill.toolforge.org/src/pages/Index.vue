@@ -98,7 +98,7 @@
 		>
 			<span>{{ error }}</span>
 		</v-snackbar>
-		<PreferencesEditor ref="preferences" />
+		<PreferencesEditor ref="preferences" @language-saved="setWikiCode" />
 	</v-col>
 </template>
 
@@ -122,6 +122,10 @@ export default {
 		};
 	},
 	methods: {
+		setWikiCode( code ) {
+			this.code = code;
+			this.saveWikiSetting( 'code', code );
+		},
 		saveWikiSetting( setting, value ) {
 			try {
 				window.localStorage.setItem( 'refill-' + setting, value );

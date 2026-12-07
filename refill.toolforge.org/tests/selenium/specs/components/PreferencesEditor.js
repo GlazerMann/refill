@@ -12,6 +12,12 @@ describe( 'Interface language preference', () => {
 		await $( '//*[@role="option" and contains(., "es - Spanish")]' ).click();
 	}
 
+	async function setInputValue( selector, value ) {
+		await $( selector ).click();
+		await browser.keys( [ 'Control', 'a' ] );
+		await $( selector ).addValue( value );
+	}
+
 	beforeEach( async () => {
 		await browser.url( '/' );
 		await browser.deleteCookies( [ 'TsIntuition_userlang' ] );
@@ -67,10 +73,12 @@ describe( 'Interface language preference', () => {
 		await browser.setCookies( { name: 'TsIntuition_userlang', value: 'es' } );
 		await browser.refresh();
 		await expect( $( 'h2.tagline' ) ).toHaveText( 'Ampliar las referencias sencillas con facilidad' );
+		await setInputValue( '#code-input', 'de' );
 		await openPreferences();
 		await expect( $( '.v-select:has(#interface-language-select) .v-select__selection-text' ) ).toHaveText( 'es - Spanish' );
 		await $( '#save-preferences-btn' ).click();
 		await $( '#save-preferences-btn' ).waitForDisplayed( { reverse: true } );
+		await expect( $( '#code-input' ) ).toHaveValue( 'es' );
 		await browser.refresh();
 		await openPreferences();
 		await expect( $( '.v-select:has(#interface-language-select) .v-select__selection-text' ) ).toHaveText( 'es - Spanish' );
@@ -78,19 +86,25 @@ describe( 'Interface language preference', () => {
 
 	it( 'saves the cookie and changes the interface without reloading', async () => {
 		await browser.refresh();
+		await setInputValue( '#code-input', 'de' );
+		await setInputValue( '#fam-input', 'wiktionary' );
 		await browser.execute( () => {
 			window.languageTestPage = true;
 		} );
 		await openPreferences();
 		await selectSpanish();
+		await expect( $( '#code-input' ) ).toHaveValue( 'de' );
 		expect( await browser.getCookies( { name: 'TsIntuition_userlang' } ) ).toHaveLength( 0 );
 		await $( '#save-preferences-btn' ).click();
 		await $( '#save-preferences-btn' ).waitForDisplayed( { reverse: true } );
 		await expect( $( 'h2.tagline' ) ).toHaveText( 'Ampliar las referencias sencillas con facilidad' );
+		await expect( $( '#code-input' ) ).toHaveValue( 'es' );
+		await expect( $( '#fam-input' ) ).toHaveValue( 'wiktionary' );
 		expect( await browser.execute( () => window.languageTestPage ) ).toBe( true );
 		const cookies = await browser.getCookies( { name: 'TsIntuition_userlang' } );
 		expect( cookies[ 0 ].value ).toBe( 'es' );
 		await browser.refresh();
+		await expect( $( '#code-input' ) ).toHaveValue( 'es' );
 		await openPreferences();
 		await expect( $( '.v-select:has(#interface-language-select) .v-select__selection-text' ) ).toHaveText( 'es - Spanish' );
 	} );
@@ -98,6 +112,7 @@ describe( 'Interface language preference', () => {
 	it( 'reports a blocked language cookie without closing the dialog', async () => {
 		await browser.setCookies( { name: 'TsIntuition_userlang', value: 'en' } );
 		await browser.refresh();
+		await setInputValue( '#code-input', 'de' );
 		await openPreferences();
 		await selectSpanish();
 		await browser.execute( () => {
@@ -115,5 +130,6 @@ describe( 'Interface language preference', () => {
 			expect.stringContaining( 'Could not save the interface language cookie. Check your browser settings and try again.' )
 		);
 		await expect( $( '#save-preferences-btn' ) ).toBeDisplayed();
+		await expect( $( '#code-input' ) ).toHaveValue( 'de' );
 	} );
 } );
