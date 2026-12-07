@@ -32,7 +32,7 @@ export default {
 			} );
 			this.$router.replace( '/result/fixWikipage/' + response.data.taskId );
 		} catch ( e ) {
-			this.error = e.response.data.message;
+			this.error = Utils.submissionError( e, this.msg( 'submit-error' ) );
 		}
 	}
 };

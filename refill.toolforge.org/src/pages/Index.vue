@@ -50,6 +50,7 @@
 
 								<v-btn
 									id="submit-btn"
+									:loading="submitting"
 									size="large"
 									variant="outlined"
 									color="primary"
@@ -117,6 +118,7 @@ export default {
 			page: '',
 			useCustomWikicode: false,
 			wikicode: '<ref>http://example.com</ref>',
+			submitting: false,
 			error: '',
 			showError: false
 		};
@@ -152,14 +154,19 @@ export default {
 			}
 		},
 		async submitTask( action, payload ) {
+			if ( this.submitting ) {
+				return;
+			}
+			this.submitting = true;
+			this.showError = false;
 			try {
 				const response = await Utils.submitTask( action, payload );
-				this.$router.push( '/result/' + action + '/' + response.data.taskId );
+				await this.$router.push( '/result/' + action + '/' + response.data.taskId );
 			} catch ( e ) {
-				const message = e && e.response && e.response.data && e.response.data.message;
-				this.error = typeof message === 'string' && message.trim() ?
-					message : this.msg( 'submit-error' );
+				this.error = Utils.submissionError( e, this.msg( 'submit-error' ) );
 				this.showError = true;
+			} finally {
+				this.submitting = false;
 			}
 		}
 	},

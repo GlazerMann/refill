@@ -24,7 +24,7 @@
 					<v-btn
 						id="source-code-btn"
 						icon
-						href="https://github.com/curbsafecharmer/refill">
+						href="https://github.com/wikimedia-gadgets/refill">
 						<v-icon>code</v-icon>
 					</v-btn>
 				</div>
