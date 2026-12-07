@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /*
  * Deploys the ReFill back end to Toolforge:
- *   1. Build the target Python virtual environment with Docker
+ *   1. Optionally build the target Python virtual environment with Docker
  *   2. SSH into login.toolforge.org and `become` the tool account
  *   3. Stop the ReFill webservice and jobs before replacing their files
  *   4. Upload the files, recreate Redis and the worker, and start the webservice
  *
- * Usage: node scripts/deploy.js [--dry-run] [--quick]
+ * Usage: node scripts/deploy.js [--dry-run] [--pip-install]
  *
- * Requires Node 18+, Git, Docker Compose, the OpenSSH client (ssh), and tar on your PATH.
+ * Requires Node 18+, Git, the OpenSSH client (ssh), and tar on your PATH. Docker Compose is required for --pip-install.
  * Credentials are read from scripts/credentials.txt (copy scripts/credentials.example.txt).
  * See https://wikitech.wikimedia.org/wiki/Help:Toolforge/Quickstart#Log_in_to_Toolforge
  */
@@ -25,7 +25,7 @@ class Deploy {
 	constructor() {
 		this.args = new Set( process.argv.slice( 2 ) );
 		this.dryRun = this.args.has( '--dry-run' );
-		this.quick = this.args.has( '--quick' );
+		this.pipInstall = this.args.has( '--pip-install' );
 		this.apiDir = path.resolve( __dirname, '..' );
 		this.credentialsPath = path.join( __dirname, 'credentials.txt' );
 		this.protectedDirectories = [ '.kube', '.toolskube', 'logs' ];
@@ -44,12 +44,12 @@ class Deploy {
 				await this.setupPassphrase();
 				console.log( 'SSH passphrase captured. Preparing the Toolforge connection.' );
 				this.secureKeyIfNeeded( creds );
-				this.preparePythonDependencies( creds, this.quick );
+				this.preparePythonDependencies( creds, this.pipInstall );
 			}
 			this.createArchive( this.apiDir, archivePath );
 			console.warn( 'Warning: the upload includes ignored files other than scripts/credentials.txt. Toolforge files may be publicly readable.' );
 			if ( this.dryRun ) {
-				console.log( `Dry run: would ${ this.quick ? 'reuse the local Python environment' : 'build the Python environment with Docker' }, rebuild ReFill infrastructure, and replace files for "${ creds.TOOLFORGE_TOOL_NAME }" using ${ creds.TOOLFORGE_WEBSERVICE_TYPE }.` );
+				console.log( `Dry run: would ${ this.pipInstall ? 'build the Python environment with Docker' : 'reuse the local Python environment' }, rebuild ReFill infrastructure, and replace files for "${ creds.TOOLFORGE_TOOL_NAME }" using ${ creds.TOOLFORGE_WEBSERVICE_TYPE }.` );
 				return;
 			}
 			console.log( 'Connecting to Toolforge; the archive will be streamed after the remote checks.' );
@@ -478,24 +478,24 @@ class Deploy {
 		}
 	}
 
-	preparePythonDependencies( creds, quickMode, pythonDir = path.join( this.apiDir, 'www', 'python' ), build = this.buildPythonDependencies.bind( this ) ) {
-		if ( !quickMode ) {
+	preparePythonDependencies( creds, pipInstall, pythonDir = path.join( this.apiDir, 'www', 'python' ), build = this.buildPythonDependencies.bind( this ) ) {
+		if ( pipInstall ) {
 			build( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE, pythonDir );
 			return;
 		}
 		const bin = path.join( pythonDir, 'venv', 'bin' );
 		for ( const file of [ 'python', 'celery' ] ) {
 			if ( !fs.existsSync( path.join( bin, file ) ) ) {
-				this.fail( `Cannot use --quick: local virtual environment is missing ${ file }. Run a normal deployment first.` );
+				this.fail( `Local virtual environment is missing ${ file }. Run deployment with --pip-install to rebuild it.` );
 			}
 		}
 		// A venv older than requirements.txt would upload stale packages (e.g. a kombu that the Toolforge Redis can't run).
 		const requirements = path.join( pythonDir, 'src', 'requirements.txt' );
 		if ( fs.existsSync( requirements ) &&
 			fs.statSync( requirements ).mtimeMs > fs.statSync( path.join( bin, 'python' ) ).mtimeMs ) {
-			this.fail( 'Cannot use --quick: requirements.txt is newer than the local virtual environment. Run a normal deployment (without --quick) to rebuild it.' );
+			this.fail( 'requirements.txt is newer than the local virtual environment. Run deployment with --pip-install to rebuild it.' );
 		}
-		console.log( 'Quick deployment: using the existing local Python environment; skipping Docker.' );
+		console.log( 'Using the existing local Python environment; skipping Docker.' );
 	}
 }
 

@@ -22,25 +22,58 @@ function write( root, name, content ) {
 	fs.writeFileSync( file, content );
 }
 
-test( 'execute performs a dry run without connecting or preparing dependencies', async () => {
-	const instance = new Deploy();
-	instance.dryRun = true;
-	instance.quick = true;
-	const calls = [];
-	let archivePath;
-	instance.loadCredentials = () => ( { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' } );
-	instance.setupPassphrase = () => { throw new Error( 'Unexpected passphrase prompt' ); };
-	instance.preparePythonDependencies = () => { throw new Error( 'Unexpected dependency build' ); };
-	instance.remote = () => { throw new Error( 'Unexpected connection' ); };
-	instance.createArchive = ( directory, file ) => {
-		calls.push( directory );
-		archivePath = file;
-	};
+test( 'dry runs describe the selected dependency behavior without building', async ( t ) => {
+	const log = t.mock.method( console, 'log', () => {} );
+	for ( const [ args, expected ] of [
+		[ [ '--dry-run' ], 'reuse the local Python environment' ],
+		[ [ '--dry-run', '--pip-install' ], 'build the Python environment with Docker' ]
+	] ) {
+		const previousArgv = process.argv;
+		let instance;
+		try {
+			process.argv = [ process.execPath, 'deploy.js', ...args ];
+			instance = new Deploy();
+		} finally {
+			process.argv = previousArgv;
+		}
+		let archivePath;
+		instance.loadCredentials = () => ( { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' } );
+		instance.setupPassphrase = () => { throw new Error( 'Unexpected passphrase prompt' ); };
+		instance.preparePythonDependencies = () => { throw new Error( 'Unexpected dependency preparation' ); };
+		instance.remote = () => { throw new Error( 'Unexpected connection' ); };
+		instance.createArchive = ( directory, file ) => {
+			assert.equal( directory, instance.apiDir );
+			archivePath = file;
+		};
 
-	await instance.execute();
+		await instance.execute();
 
-	assert.deepEqual( calls, [ instance.apiDir ] );
-	assert.equal( fs.existsSync( path.dirname( archivePath ) ), false );
+		assert.match( log.mock.calls.at( -1 ).arguments[ 0 ], new RegExp( expected ) );
+		assert.equal( fs.existsSync( path.dirname( archivePath ) ), false );
+	}
+} );
+
+test( 'execute selects dependency preparation from --pip-install', async () => {
+	for ( const [ args, expected ] of [ [ [], false ], [ [ '--pip-install' ], true ] ] ) {
+		const previousArgv = process.argv;
+		let instance;
+		try {
+			process.argv = [ process.execPath, 'deploy.js', ...args ];
+			instance = new Deploy();
+		} finally {
+			process.argv = previousArgv;
+		}
+		const creds = { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
+		const calls = [];
+		instance.loadCredentials = () => creds;
+		instance.setupPassphrase = async () => {};
+		instance.secureKeyIfNeeded = () => {};
+		instance.preparePythonDependencies = ( actual, pipInstall ) => calls.push( [ actual, pipInstall ] );
+		instance.createArchive = () => { throw new Error( 'stop after dependency preparation' ); };
+
+		await assert.rejects( instance.execute(), /stop after dependency preparation/ );
+		assert.deepEqual( calls, [ [ creds, expected ] ] );
+	}
 } );
 
 test( 'execute uploads the archive without requiring or running Selenium', async ( t ) => {
@@ -77,7 +110,7 @@ test( 'execute uploads the archive without requiring or running Selenium', async
 test( 'execute cleans up after a remote failure', async () => {
 	const instance = new Deploy();
 	instance.dryRun = false;
-	instance.quick = true;
+	instance.pipInstall = true;
 	const calls = [];
 	const creds = { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
 	let archivePath;
@@ -90,9 +123,9 @@ test( 'execute cleans up after a remote failure', async () => {
 		assert.equal( actual, creds );
 		calls.push( 'secure key' );
 	};
-	instance.preparePythonDependencies = ( actual, quick ) => {
+	instance.preparePythonDependencies = ( actual, pipInstall ) => {
 		assert.equal( actual, creds );
-		assert.equal( quick, true );
+		assert.equal( pipInstall, true );
 		calls.push( 'dependencies' );
 	};
 	instance.createArchive = ( directory, file ) => {
@@ -130,7 +163,7 @@ test( 'default dependency builder and Docker callback retain their instance', ( 
 		calls.push( args.slice( 0, 2 ) );
 	};
 
-	instance.preparePythonDependencies( { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' }, false, temp );
+	instance.preparePythonDependencies( { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' }, true, temp );
 
 	assert.deepEqual( calls, [ [ 'compose', 'build' ], [ 'compose', 'run' ] ] );
 } );
@@ -223,23 +256,23 @@ test( 'stops reading and fails when SSH exits during upload', async () => {
 	assert.equal( output.length, count );
 } );
 
-test( 'quick deployments reuse the local venv and reject a missing one', ( t ) => {
+test( 'default deployments reuse the local venv and reject a missing one', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-quick-test-' ) );
 	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
 	const creds = { TOOLFORGE_TOOL_NAME: 'novem-test', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
 	const calls = [];
 	const build = ( ...args ) => calls.push( args );
-	assert.throws( () => deploy.preparePythonDependencies( creds, true, temp, build ), /missing python/ );
+	assert.throws( () => deploy.preparePythonDependencies( creds, false, temp, build ), /missing python.*--pip-install/ );
 	write( temp, 'venv/bin/python', 'python' );
-	assert.throws( () => deploy.preparePythonDependencies( creds, true, temp, build ), /missing celery/ );
+	assert.throws( () => deploy.preparePythonDependencies( creds, false, temp, build ), /missing celery.*--pip-install/ );
 	write( temp, 'venv/bin/celery', 'celery' );
-	deploy.preparePythonDependencies( creds, true, temp, build );
-	assert.deepEqual( calls, [] );
 	deploy.preparePythonDependencies( creds, false, temp, build );
+	assert.deepEqual( calls, [] );
+	deploy.preparePythonDependencies( creds, true, temp, build );
 	assert.deepEqual( calls, [ [ 'novem-test', 'python3.13', temp ] ] );
 } );
 
-test( 'quick deployments reject a venv older than requirements.txt', ( t ) => {
+test( 'default deployments reject a venv older than requirements.txt', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-quick-stale-' ) );
 	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
 	const creds = { TOOLFORGE_TOOL_NAME: 'novem-test', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
@@ -248,10 +281,10 @@ test( 'quick deployments reject a venv older than requirements.txt', ( t ) => {
 	write( temp, 'src/requirements.txt', 'kombu==5.6.2' );
 	const old = new Date( Date.now() - 60000 );
 	fs.utimesSync( path.join( temp, 'venv', 'bin', 'python' ), old, old );
-	assert.throws( () => deploy.preparePythonDependencies( creds, true, temp, () => {} ), /requirements\.txt is newer/ );
+	assert.throws( () => deploy.preparePythonDependencies( creds, false, temp, () => {} ), /requirements\.txt is newer.*--pip-install/ );
 	fs.utimesSync( path.join( temp, 'src', 'requirements.txt' ), old, old );
 	fs.utimesSync( path.join( temp, 'venv', 'bin', 'python' ), new Date(), new Date() );
-	deploy.preparePythonDependencies( creds, true, temp, () => {} );
+	deploy.preparePythonDependencies( creds, false, temp, () => {} );
 } );
 
 test( 'retries API readiness failures and requires HTTP 200', ( t ) => {

@@ -78,13 +78,7 @@ cd refill-api.toolforge.org
 node scripts/deploy.js
 ```
 
-The script prompts for the SSH key passphrase before building or archiving, so
-no further input is needed during deployment. To skip Docker and deploy the
-existing local files instead, run `node scripts/deploy.js --quick`. The local
-`www/python/venv` must already be complete and built for the selected tool
-name and Python version; `--quick` does not rebuild or verify its dependencies.
-Use a normal deployment after changing those settings or dependencies.
-`--dry-run` does not prompt, run Docker, or make remote changes.
+The script prompts for the SSH key passphrase before building or archiving, so no further input is needed during deployment. By default, it reuses `www/python/venv` without Docker; the environment must already be complete and built for the selected tool name and Python version. The script checks for the Python and Celery executables and rejects an environment older than `requirements.txt`, but does not otherwise verify its dependencies. Use `node scripts/deploy.js --pip-install` to rebuild it after changing the tool name, Python version or dependencies. `--dry-run` does not prompt, run Docker, or make remote changes.
 
 The deployment script verifies the tool account, its home directory and the
 current Kubernetes namespace before making changes. It lists deployments and
@@ -107,18 +101,7 @@ the script refuses to proceed while those legacy deployments exist. Switching
 to the private Redis setup also changes where task results are stored, so old
 results will not be available through the new backend.
 
-The script replaces the tool's unprotected home-directory files, including the
-Python environment; this can remove other unprotected files as well. Other
-ignored files are still included in the upload and may be publicly readable.
-Before creating the upload archive or connecting to Toolforge, it builds the
-Python environment with Docker. An existing local `www/python/venv` is
-temporarily moved aside during the rebuild, restored if the Docker step fails,
-and replaced by the newly built environment on success. Docker with Compose is
-required for a normal deployment; `--dry-run` skips the build and remote changes.
-The tool name determines the Docker mount and venv paths. The selected
-webservice type also selects the worker image, Python executable, and matching
-Toolforge Docker image. The dependencies in `requirements.txt` are pinned for
-Python 3.13, so use a `python3.13` webservice type.
+The script replaces the tool's unprotected home-directory files, including the Python environment; this can remove other unprotected files as well. Other ignored files are still included in the upload and may be publicly readable. With `--pip-install`, it builds the Python environment with Docker before creating the upload archive or connecting to Toolforge. An existing local `www/python/venv` is temporarily moved aside during the rebuild, restored if the Docker step fails, and replaced by the newly built environment on success. Docker with Compose is required for `--pip-install`. The tool name determines the Docker mount and venv paths. The selected webservice type also selects the worker image, Python executable, and matching Toolforge Docker image. The dependencies in `requirements.txt` are pinned for Python 3.13, so use a `python3.13` webservice type.
 
 ### Isolated novem-test worker (manual setup)
 
