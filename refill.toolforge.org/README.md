@@ -23,7 +23,7 @@ npm install
 npm start
 ```
 
-Then visit http://localhost:8087/
+Then visit http://localhost:8088/
 
 You will need to cancel (Ctrl-C) and then re-run `npm start` when modifying certain files (such as config.development.js).
 

@@ -57,7 +57,7 @@ module.exports = {
 		]
 	},
 	devServer: {
-		port: 8087,
+		port: 8088,
 		historyApiFallback: {
 			rewrites: [
 				{ from: /\/app\.js$/, to: '/app.js' },
