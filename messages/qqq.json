@@ -10,6 +10,7 @@
 	"tagline": "A brief explanation of the tool's purpose. This is displayed below its name on the main page of the tool. Please keep it concise.",
 	"fixwikipage-code": "{{Identical|Code}}",
 	"fixwikipage-fam": "{{Identical|Family}}",
+	"wiki-settings-storage-error": "Shown when the browser cannot save or load the wiki code and family settings.",
 	"submit-error": "Shown when submitting a page fails and the API does not provide an error message.",
 	"result": "{{Identical|Result}}",
 	"result-wikicode": "Label displayed above the new wikicode textarea on the result page.",

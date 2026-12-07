@@ -37,6 +37,7 @@
 									class="code"
 									variant="underlined"
 									:label="msg( 'fixwikipage-code' )"
+									@update:model-value="saveWikiSetting( 'code', $event )"
 								/>
 								<v-text-field
 									id="fam-input"
@@ -44,6 +45,7 @@
 									class="fam"
 									variant="underlined"
 									:label="msg( 'fixwikipage-fam' )"
+									@update:model-value="saveWikiSetting( 'family', $event )"
 								/>
 
 								<v-btn
@@ -120,6 +122,18 @@ export default {
 		};
 	},
 	methods: {
+		saveWikiSetting( setting, value ) {
+			try {
+				window.localStorage.setItem( 'refill-' + setting, value );
+			} catch ( e ) {
+				this.reportStorageError( e );
+			}
+		},
+		reportStorageError( error ) {
+			console.error( 'Could not access wiki settings in browser storage:', error );
+			this.error = this.msg( 'wiki-settings-storage-error' );
+			this.showError = true;
+		},
 		fixWikipage() {
 			this.submitTask( 'fixWikipage', {
 				page: this.page,
@@ -147,6 +161,18 @@ export default {
 	},
 	created() {
 		this.api = this.$config.api;
+		try {
+			const code = window.localStorage.getItem( 'refill-code' );
+			const family = window.localStorage.getItem( 'refill-family' );
+			if ( code !== null ) {
+				this.code = code;
+			}
+			if ( family !== null ) {
+				this.fam = family;
+			}
+		} catch ( e ) {
+			this.reportStorageError( e );
+		}
 	}
 };
 </script>

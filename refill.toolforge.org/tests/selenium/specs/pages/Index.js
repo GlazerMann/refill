@@ -13,6 +13,57 @@ describe( 'Page submission errors', () => {
 				'access-control-allow-headers': 'content-type'
 			}
 		} );
+
+		describe( 'Wiki settings', () => {
+			it( 'restores code and family independently after leaving the form', async () => {
+				await browser.url( '/' );
+				await browser.execute( () => {
+					localStorage.removeItem( 'refill-code' );
+					localStorage.removeItem( 'refill-family' );
+				} );
+				await browser.refresh();
+				await expect( $( '#code-input' ) ).toHaveValue( 'en' );
+				await expect( $( '#fam-input' ) ).toHaveValue( 'wikipedia' );
+
+				await $( '#code-input' ).click();
+				await browser.keys( [ 'Control', 'a' ] );
+				await $( '#code-input' ).addValue( 'fr' );
+				await browser.url( '/not-found' );
+				await browser.url( '/' );
+				await expect( $( '#code-input' ) ).toHaveValue( 'fr' );
+				await expect( $( '#fam-input' ) ).toHaveValue( 'wikipedia' );
+
+				await $( '#fam-input' ).click();
+				await browser.keys( [ 'Control', 'a' ] );
+				await $( '#fam-input' ).addValue( 'wiktionary' );
+				await browser.refresh();
+				await expect( $( '#code-input' ) ).toHaveValue( 'fr' );
+				await expect( $( '#fam-input' ) ).toHaveValue( 'wiktionary' );
+
+				await $( '#code-input' ).click();
+				await browser.keys( [ 'Control', 'a' ] );
+				await browser.keys( 'Backspace' );
+				await browser.refresh();
+				await expect( $( '#code-input' ) ).toHaveValue( '' );
+				await expect( $( '#fam-input' ) ).toHaveValue( 'wiktionary' );
+			} );
+
+			it( 'reports storage errors without preventing editing', async () => {
+				await browser.url( '/' );
+				await browser.setCookies( { name: 'TsIntuition_userlang', value: 'en' } );
+				await browser.refresh();
+				await browser.execute( () => {
+					Storage.prototype.setItem = () => {
+						throw new Error( 'Storage unavailable' );
+					};
+				} );
+				await $( '#code-input' ).click();
+				await browser.keys( [ 'Control', 'a' ] );
+				await $( '#code-input' ).addValue( 'de' );
+				await expect( $( '#code-input' ) ).toHaveValue( 'de' );
+				await expect( $( '.v-snackbar__content' ) ).toHaveText( 'Could not save or load your wiki settings in browser storage.' );
+			} );
+		} );
 		const request = await browser.mock( '**/fixWikipage', { method: 'post' } );
 		const cases = [
 			{ body: '<html>Not found</html>', statusCode: 404, expected: 'Could not submit the page. Check the API endpoint and try again.' },
