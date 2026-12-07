@@ -38,7 +38,7 @@ cd refill.toolforge.org
 npm run deploy
 ```
 
-The deployment builds using the existing installed dependencies. To run `npm install` before building, use `npm run deploy -- --npm-install`.
+The deployment prompts for the SSH key passphrase first, then builds using the existing installed dependencies. To run `npm install` before building, use `npm run deploy -- --npm-install`.
 
 You may need to hard refresh your browser (Ctrl+F5) when visiting the front end right after a deploy.
 

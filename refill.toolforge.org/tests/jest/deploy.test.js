@@ -92,6 +92,7 @@ describe( 'Deploy', () => {
 			process.argv = originalArgv;
 		}
 		deploy.loadCredentials = jest.fn().mockReturnValue( { TOOLFORGE_TOOL_NAME: 'example' } );
+		deploy.promptHidden = jest.fn().mockResolvedValue( 'passphrase' );
 		deploy.setupPassphrase = jest.fn().mockResolvedValue();
 		deploy.secureKeyIfNeeded = jest.fn();
 		deploy.deploy = jest.fn().mockResolvedValue();
@@ -104,6 +105,8 @@ describe( 'Deploy', () => {
 			expect( spawnSync.mock.calls ).toEqual( commands.map( ( command ) => [
 				command, { cwd: deploy.frontendDir, stdio: 'inherit', shell: true }
 			] ) );
+			expect( deploy.promptHidden.mock.invocationCallOrder[ 0 ] ).toBeLessThan( spawnSync.mock.invocationCallOrder[ 0 ] );
+			expect( deploy.setupPassphrase ).toHaveBeenCalledWith( 'passphrase' );
 			expect( deploy.deploy ).toHaveBeenCalledTimes( 1 );
 		} finally {
 			existsSpy.mockRestore();
@@ -130,10 +133,11 @@ describe( 'Deploy', () => {
 		expect( deploy.remote ).toHaveBeenNthCalledWith( 4, creds, 'ls -la ~/public_html' );
 	} );
 
-	test( 'execute builds, prompts, secures the key, and deploys', async () => {
+	test( 'execute prompts, builds, secures the key, and deploys', async () => {
 		const deploy = new Deploy();
 		deploy.loadCredentials = jest.fn().mockReturnValue( { TOOLFORGE_TOOL_NAME: 'novem-test' } );
 		deploy.run = jest.fn();
+		deploy.promptHidden = jest.fn().mockResolvedValue( 'passphrase' );
 		deploy.setupPassphrase = jest.fn().mockResolvedValue();
 		deploy.secureKeyIfNeeded = jest.fn();
 		deploy.deploy = jest.fn().mockResolvedValue();
@@ -142,20 +146,53 @@ describe( 'Deploy', () => {
 		await deploy.execute();
 
 		expect( deploy.run ).toHaveBeenCalledWith( 'npm run build', deploy.frontendDir );
-		expect( deploy.setupPassphrase ).toHaveBeenCalled();
+		expect( deploy.promptHidden.mock.invocationCallOrder[ 0 ] ).toBeLessThan( deploy.loadCredentials.mock.invocationCallOrder[ 0 ] );
+		expect( deploy.setupPassphrase ).toHaveBeenCalledWith( 'passphrase' );
 		expect( deploy.secureKeyIfNeeded ).toHaveBeenCalled();
 		expect( deploy.deploy ).toHaveBeenCalled();
 
 		existsSpy.mockRestore();
 	} );
 
+	test( 'does not create an SSH helper when the build fails', async () => {
+		const deploy = new Deploy();
+		deploy.promptHidden = jest.fn().mockResolvedValue( 'passphrase' );
+		deploy.loadCredentials = jest.fn().mockReturnValue( {} );
+		deploy.run = jest.fn().mockImplementation( () => {
+			throw new Error( 'build failed' );
+		} );
+		deploy.makeAskpass = jest.fn();
+
+		await expect( deploy.execute() ).rejects.toThrow( 'build failed' );
+		expect( deploy.promptHidden ).toHaveBeenCalledTimes( 1 );
+		expect( deploy.makeAskpass ).not.toHaveBeenCalled();
+	} );
+
+	test( 'cleans up the SSH helper if securing the key fails', async () => {
+		const deploy = new Deploy();
+		deploy.promptHidden = jest.fn().mockResolvedValue( 'passphrase' );
+		deploy.loadCredentials = jest.fn().mockReturnValue( {} );
+		deploy.run = jest.fn();
+		const cleanup = jest.fn();
+		deploy.makeAskpass = jest.fn().mockReturnValue( { file: 'askpass', cleanup } );
+		deploy.secureKeyIfNeeded = jest.fn().mockImplementation( () => {
+			throw new Error( 'key setup failed' );
+		} );
+		const existsSpy = jest.spyOn( fs, 'existsSync' ).mockReturnValue( true );
+
+		try {
+			await expect( deploy.execute() ).rejects.toThrow( 'key setup failed' );
+			expect( cleanup ).toHaveBeenCalledTimes( 1 );
+		} finally {
+			existsSpy.mockRestore();
+		}
+	} );
+
 	test( 'passphrase setup provides an SSH helper that reads the environment', async () => {
 		const deploy = new Deploy();
 		const passphrase = 'test \'$ & % "!\\';
-		deploy.promptHidden = jest.fn().mockResolvedValue( passphrase );
-		await deploy.setupPassphrase();
+		deploy.setupPassphrase( passphrase );
 		try {
-			expect( deploy.promptHidden ).toHaveBeenCalledTimes( 1 );
 			expect( deploy.sshEnv.SSH_ASKPASS ).toBe( deploy.askpass.file );
 			expect( deploy.sshEnv.SSH_ASKPASS_REQUIRE ).toBe( 'force' );
 			expect( fs.readFileSync( deploy.askpass.file, 'utf8' ) ).not.toContain( passphrase );

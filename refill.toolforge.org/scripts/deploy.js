@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /*
  * Deploys the ReFill front end to Toolforge, following README.md -> "How to deploy":
- *   1. Optionally run npm install, then npm run build (locally)
- *   2. SSH into login.toolforge.org and `become` the tool account
- *   3. Delete everything in ~/public_html/
- *   4. Upload the contents of the local dist/ directory into ~/public_html/
- *   5. Upload .lighttpd.conf into the tool account's home directory
+ *   1. Prompt for the SSH key passphrase
+ *   2. Optionally run npm install, then npm run build (locally)
+ *   3. SSH into login.toolforge.org and `become` the tool account
+ *   4. Delete everything in ~/public_html/
+ *   5. Upload the contents of the local dist/ directory into ~/public_html/
+ *   6. Upload .lighttpd.conf into the tool account's home directory
  *
  * Usage: npm run deploy [-- --npm-install]
  *
@@ -23,6 +24,7 @@ const { spawn, spawnSync } = require( 'child_process' );
 
 class Deploy {
 	async execute() {
+		const passphrase = await this.promptHidden( 'SSH key passphrase: ' );
 		const creds = this.loadCredentials();
 
 		if ( this.args.has( '--npm-install' ) ) {
@@ -36,9 +38,9 @@ class Deploy {
 			this.fail( `${ this.lighttpdConfigPath } does not exist.` );
 		}
 
-		await this.setupPassphrase();
-		this.secureKeyIfNeeded( creds );
 		try {
+			this.setupPassphrase( passphrase );
+			this.secureKeyIfNeeded( creds );
 			await this.deploy( creds );
 		} finally {
 			if ( this.askpass ) {
@@ -145,8 +147,7 @@ class Deploy {
 		return { file, cleanup: () => fs.rmSync( dir, { recursive: true, force: true } ) };
 	}
 
-	async setupPassphrase() {
-		const passphrase = await this.promptHidden( 'SSH key passphrase: ' );
+	setupPassphrase( passphrase ) {
 		this.askpass = this.makeAskpass();
 		this.sshEnv = {
 			...process.env,
