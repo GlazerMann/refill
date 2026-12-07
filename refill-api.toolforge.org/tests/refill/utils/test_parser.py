@@ -27,3 +27,12 @@ class TestParser(unittest.TestCase):
         )
         self.assertEqual(citation.archiveurl, "https://archive.org/a")
         self.assertEqual(citation.archivedate, date(2000, 1, 1))
+
+    def test_rejects_annotations_and_multiple_sources(self):
+        for text in (
+            "[https://example.org/a One] {{Subscription required}}",
+            "[https://example.org/a One] https://example.org/b",
+            "{{Cite web|url=https://example.org/a}} {{Cite journal|doi=10.1234/test}}",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(Parser.parse(text))
