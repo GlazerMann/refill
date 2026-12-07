@@ -1,0 +1,5 @@
+services:
+  worker:
+    command: ["celery", "-A", "refill.tasks", "worker", "--loglevel=INFO", "--concurrency=2", "--include=selenium_fixtures"]
+    volumes:
+      - ./refill-api.toolforge.org/tests/selenium_fixtures.py:/app/selenium_fixtures.py:ro

@@ -9,6 +9,10 @@ on:
 jobs:
   e2e:
     runs-on: ubuntu-latest
+    env:
+      # Only pushes to master use live Wikipedia and citation providers.
+      COMPOSE_FILE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'docker-compose.yml' || 'docker-compose.yml:docker-compose.selenium.yml' }}
+      REFILL_SELENIUM_FIXTURES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && '0' || '1' }}
     steps:
       - uses: actions/checkout@v4
 

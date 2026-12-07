@@ -6,6 +6,8 @@ const HTTP_STATUS_OK = 200;
 const HTTP_STATUS_ACCEPTED = 202;
 const HTTP_STATUS_METHOD_NOT_ALLOWED = 405;
 
+const FIXTURE_MODE = process.env.REFILL_SELENIUM_FIXTURES === '1';
+
 async function requestApi( path, method = 'GET', payload ) {
 	return browser.execute( async ( requestPath, requestMethod, requestPayload ) => {
 		const options = {
@@ -61,6 +63,42 @@ async function waitForTaskResult( task ) {
 	} );
 
 	return response;
+}
+
+async function verifyCitationFixture() {
+	const web = 'https://example.com/selenium-web';
+	const journal = 'https://example.com/selenium-journal';
+	const failed = '<ref>https://example.invalid/nope</ref>';
+	const formatDate = ( date ) => date.toLocaleDateString( 'en-US', {
+		timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric'
+	} );
+	const started = formatDate( new Date() );
+	const wikicode = [ 'Fixture page.', `<ref>${web}</ref>`, failed, `<ref>${journal}</ref>` ].join( '\n' );
+	const expected = [
+		'Fixture page.',
+		`<ref>{{Cite web|url=${web}|title=Fixture café report|ACCESS_DATE}}</ref>`,
+		failed,
+		`<ref>{{Cite journal|url=${journal}|title=Fixture journal article|journal=Fixture Journal|ACCESS_DATE|pmc=7784226}}</ref>`
+	].join( '\n' );
+	const submission = await requestApi( '/fixWikipage', 'POST', {
+		page: 'Test', code: 'en', fam: 'wikipedia', wikicode,
+		preferences: { dateFormat: { en: 'mdy' }, addAccessDates: true }
+	} );
+	await expect( submission.status ).toBe( HTTP_STATUS_ACCEPTED );
+	const response = await waitForTaskResult( submission.data );
+	await expect( response.status ).toBe( HTTP_STATUS_OK );
+	await expect( response.data.state ).toBe( 'SUCCESS' );
+	const info = response.data.info;
+	const accessDates = [ ...info.wikicode.matchAll( /\|access-?date=([^|}]+)/g ) ];
+	await expect( accessDates ).toHaveLength( 2 );
+	for ( const date of accessDates ) {
+		await expect( [ started, formatDate( new Date() ) ] ).toContain( date[ 1 ] );
+	}
+	const normalized = info.wikicode.replace( /\|access-?date=[^|}]+/g, '|ACCESS_DATE' );
+	await expect( normalized ).toBe( expected );
+	await expect( info.changes ).toHaveLength( 2 );
+	await expect( info.errors.map( ( error ) => error.type ) ).toEqual( [ 'NoTitleError' ] );
+	await expect( info.markedWikicode ).toContain( '<ref>RFLe0LFRhttps://example.invalid/nope</ref>' );
 }
 
 function createBackendApiSuite( backendUrl ) {
@@ -187,6 +225,10 @@ function createBackendApiSuite( backendUrl ) {
 
 			it( 'converts complex wikicode and reports one citation error', async () => {
 				await browser.url( backendUrl + '/' );
+				if ( FIXTURE_MODE ) {
+					await verifyCitationFixture();
+					return;
+				}
 
 				const formatAccessDate = ( date ) => date.toLocaleDateString( 'en-US', {
 					timeZone: 'UTC',
