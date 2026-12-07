@@ -389,7 +389,10 @@ class Deploy {
 			`managedweb=$(kube get deployments -l app.kubernetes.io/managed-by=webservice,name=${ toolName } --field-selector=metadata.name=${ toolName } -o name)`,
 			'if [ -z "$managedweb" ]; then echo "Managed webservice not found; refusing to replace files. Use --rebuild-redis-and-workers to set up managed infrastructure." >&2; exit 1; fi',
 			`worker=$(kube get deployments -l "app.kubernetes.io/created-by=${ toolName },app.kubernetes.io/managed-by=toolforge-jobs-framework,app.kubernetes.io/name=refill-worker" --field-selector=metadata.name=refill-worker -o name)`,
-			'if [ -z "$worker" ] || ! printf "%s\\n" "$jobs" | grep -Eq "[|][[:space:]]*refill-worker[[:space:]]*[|]"; then echo "Managed refill-worker job not found; refusing to replace files. Use --rebuild-redis-and-workers to set up managed infrastructure." >&2; exit 1; fi'
+			'if [ -z "$worker" ] || ! printf "%s\\n" "$jobs" | grep -Eq "[|][[:space:]]*refill-worker[[:space:]]*[|]"; then echo "Managed refill-worker job not found; refusing to replace files. Use --rebuild-redis-and-workers to set up managed infrastructure." >&2; exit 1; fi',
+			`redis=$(kube get deployments -l "app.kubernetes.io/created-by=${ toolName },app.kubernetes.io/managed-by=toolforge-jobs-framework,app.kubernetes.io/name=redis" --field-selector=metadata.name=redis -o name)`,
+			'if [ -z "$redis" ] || ! printf "%s\\n" "$jobs" | grep -Eq "[|][[:space:]]*redis[[:space:]]*[|]"; then echo "Managed Redis job not found; refusing to replace files." >&2; exit 1; fi',
+			`{ kube rollout status deployment/redis --timeout=120s && kube exec deployment/redis --request-timeout=15s -- sh -c 'test -n "$REDIS_PASSWORD" && test "$(REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h redis --raw ping 2>&1)" = PONG' > /dev/null 2>&1; } || { echo "Redis did not pass its rollout or authenticated ping; refusing to replace files." >&2; exit 1; }`
 		].join( ' && ' );
 	}
 

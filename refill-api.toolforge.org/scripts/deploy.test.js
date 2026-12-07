@@ -623,6 +623,9 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	assert.equal( fs.readFileSync( path.join( home, 'www/python/venv/bin/python' ), 'utf8' ), 'remote python' );
 	assert.equal( fs.existsSync( captured ), false );
 	const restartCalls = fs.readFileSync( trace, 'utf8' );
+	assert.match( restartCalls, /rollout status deployment\/redis/ );
+	assert.match( restartCalls, /exec deployment\/redis .*redis-cli -h redis --raw ping/ );
+	assert.ok( restartCalls.indexOf( 'exec deployment/redis' ) < restartCalls.indexOf( 'rollout restart deployment/refill-worker' ) );
 	assert.match( restartCalls, /rollout restart deployment\/refill-worker/ );
 	assert.match( restartCalls, new RegExp( `rollout restart deployment/${ toolName }` ) );
 	assert.ok( restartCalls.indexOf( 'rollout restart deployment/refill-worker' ) < restartCalls.indexOf( `rollout restart deployment/${ toolName }` ) );
@@ -650,7 +653,10 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	for ( const failure of [
 		{ options: { FIRST_RUN: 'yes' }, message: /Managed webservice not found/ },
 		{ options: { FOREIGN_JOB: 'refill-worker' }, message: /Managed refill-worker job not found/ },
-		{ options: { LEGACY: 'yes' }, message: /Legacy deployments require a separate migration/ }
+		{ options: { LEGACY: 'yes' }, message: /Legacy deployments require a separate migration/ },
+		{ options: { FOREIGN_JOB: 'redis' }, message: /Managed Redis job not found/ },
+		{ options: { FAIL_ON: 'kubectl rollout status' }, message: /Redis did not pass its rollout/ },
+		{ options: { FAIL_ON: 'kubectl exec deployment/redis' }, message: /Redis did not pass its rollout or authenticated ping/ }
 	] ) {
 		write( home, 'old-file', 'preserve on mismatch' );
 		write( home, 'new-file', 'preserve before preflight' );
@@ -662,6 +668,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 		} );
 		assert.notEqual( refused.status, 0 );
 		assert.match( refused.stderr, failure.message );
+		assert.doesNotMatch( refused.stdout, /REFILL_DEPLOY_ARCHIVE_READY/ );
 		assert.equal( fs.readFileSync( path.join( home, 'old-file' ), 'utf8' ), 'preserve on mismatch' );
 		assert.equal( fs.readFileSync( path.join( home, 'new-file' ), 'utf8' ), 'preserve before preflight' );
 		assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /jobs restart|rollout restart/ );
