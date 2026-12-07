@@ -8,6 +8,18 @@
 				<v-toolbar-title>{{ msg( 'preferences' ) }}</v-toolbar-title>
 			</v-toolbar>
 			<v-card-text v-if="!loading">
+				<v-checkbox
+					id="add-access-dates-checkbox"
+					v-model="preferences.addAccessDates"
+					:label="msg( 'preferences-addAccessDates' )"
+				/>
+				<v-select
+					id="date-format-en-select"
+					v-model="preferences.dateFormat.en"
+					:label="msg( 'preferences-dateFormatEn' )"
+					:items="enDateFormats"
+					variant="underlined"
+				/>
 				<v-select
 					id="interface-language-select"
 					v-model="interfaceLanguage"
@@ -21,18 +33,6 @@
 					role="alert">
 					{{ languageError }}
 				</v-alert>
-				<v-checkbox
-					id="add-access-dates-checkbox"
-					v-model="preferences.addAccessDates"
-					:label="msg( 'preferences-addAccessDates' )"
-				/>
-				<v-select
-					id="date-format-en-select"
-					v-model="preferences.dateFormat.en"
-					:label="msg( 'preferences-dateFormatEn' )"
-					:items="enDateFormats"
-					variant="underlined"
-				/>
 			</v-card-text>
 			<v-progress-linear
 				v-else
