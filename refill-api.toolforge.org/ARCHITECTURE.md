@@ -12,12 +12,21 @@ are:
 | --- | --- | --- |
 | `POST` | `/fixWikipage` | Submit a page-fixing job; returns its task name and ID. |
 | `GET` | `/status/<taskName>/<taskId>` | Get the current state and result information for a job. |
-| `GET` | `/statusStream/<taskName>/<taskId>` | Stream job state updates as a JSON response. |
+| `GET` | `/statusStream/<taskName>/<taskId>` | Stream job state updates as a JSON response, with updates once a second. |
 
 `taskName` is a task key understood by `refill.tasks.TASK_MAPPING`; `taskId`
 is the ID returned when submitting a job. The generated `statusUrl` and
 `statusStreamUrl` currently use `fixWikicode`, which is not a key in that
 mapping, so those returned URLs do not pass the endpoint's task-name check.
+
+`GET /status/<taskName>/<taskId>` returns a single snapshot of the task's
+current state and info; clients must poll it repeatedly to watch progress.
+`GET /statusStream/<taskName>/<taskId>` keeps one request open and sends
+updates about once a second, for up to 20 seconds or until the task finishes.
+The frontend consumes this stream in
+[Result.vue](../refill.toolforge.org/src/pages/Result.vue), while the Selenium
+`waitForTaskResult` helper polls `/status` in
+[backend_api.js](../refill.toolforge.org/tests/selenium/specs/backend_api.js).
 
 Flask-RESTX also serves its Swagger UI at `/`, its API specification at
 `/swagger.json`, and the UI's assets below `/swaggerui/`. These are generated
