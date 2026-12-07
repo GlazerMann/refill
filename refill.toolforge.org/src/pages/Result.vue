@@ -68,7 +68,7 @@
 			<v-textarea
 				id="result-wikicode"
 				v-model="wikicode"
-				variant="underlined"
+				variant="outlined"
 			/>
 
 			<ChangeDetails
