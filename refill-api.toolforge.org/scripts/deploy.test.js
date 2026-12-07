@@ -361,8 +361,13 @@ test( 'deployment preserves remote protected paths except tracked local files', 
 	write( local, 'logs/local-only', 'do not upload' );
 	write( local, 'untracked.txt', 'untracked' );
 	write( local, 'folder with spaces/file.txt', 'spaces' );
-	write( local, '.gitignore', 'ignored.txt\n' );
-	write( local, 'ignored.txt', 'ignored but uploaded' );
+	write( local, '.gitignore', 'ignored.txt\nignored-cache/\nwww/python/venv/\n' );
+	write( local, 'ignored.txt', 'not uploaded' );
+	write( local, 'ignored-cache/tracked.txt', 'tracked despite ignore' );
+	write( local, 'ignored-cache/untracked.txt', 'not uploaded' );
+	run( 'git', [ 'add', '-f', 'ignored-cache/tracked.txt' ], { cwd: local } );
+	write( local, '.tox/.gitignore', '*\n' );
+	write( local, '.tox/cache/file', 'not uploaded' );
 	write( local, 'scripts/credentials.txt', 'secret' );
 	write( local, 'www/python/venv/bin/celery', '#!/bin/sh\n' );
 	fs.mkdirSync( path.join( local, 'empty directory' ) );
@@ -411,14 +416,14 @@ test( 'deployment preserves remote protected paths except tracked local files', 
 	assert.equal( read( 'replica.my.cnf' ), 'database config' );
 	assert.equal( read( 'logs/keep' ), 'remote log' );
 	assert.equal( read( 'untracked.txt' ), 'untracked' );
-	assert.equal( read( 'ignored.txt' ), 'ignored but uploaded' );
+	assert.equal( read( 'ignored-cache/tracked.txt' ), 'tracked despite ignore' );
 	assert.equal( read( 'folder with spaces/file.txt' ), 'spaces' );
 	assert.equal( read( 'www/python/venv/bin/celery' ), '#!/bin/sh\n' );
 	if ( process.platform !== 'win32' ) {
 		assert.ok( fs.statSync( path.join( home, 'www/python/venv/bin/celery' ) ).mode & 0o111 );
 	}
 	assert.equal( fs.statSync( path.join( home, 'empty directory' ) ).isDirectory(), true );
-	for ( const name of [ '.kube/local-only', 'logs/local-only', '.hidden-old', 'old', 'scripts/credentials.txt' ] ) {
+	for ( const name of [ '.kube/local-only', 'logs/local-only', '.hidden-old', 'old', 'scripts/credentials.txt', 'ignored.txt', 'ignored-cache/untracked.txt', '.tox' ] ) {
 		assert.equal( fs.existsSync( path.join( home, name ) ), false, name );
 	}
 } );

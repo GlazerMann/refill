@@ -48,6 +48,7 @@ class Deploy {
 			const archivePath = path.join( archiveDir, 'deploy.tar' );
 			await this.setupPassphrase();
 			console.log( 'SSH passphrase captured. Preparing the Toolforge connection.' );
+			console.log( 'Checking SSH key permissions...' );
 			this.secureKeyIfNeeded( creds );
 			if ( this.pipInstall || this.reuploadVenv ) {
 				this.preparePythonDependencies( creds, this.pipInstall );
@@ -56,10 +57,12 @@ class Deploy {
 				console.log( 'The rebuilt local environment will not be uploaded without --reupload-venv.' );
 			}
 			this.createArchive( this.apiDir, archivePath, this.reuploadVenv );
-			console.warn( 'Warning: the upload includes ignored files other than scripts/credentials.txt. Toolforge files may be publicly readable.' );
+			console.warn( 'Warning: uploaded files, including untracked files, may be publicly readable on Toolforge.' );
+			const archiveSize = fs.statSync( archivePath ).size;
+			console.log( `Deployment archive ready: ${ ( archiveSize / 1024 / 1024 ).toFixed( 2 ) } MiB.` );
 			console.log( 'Connecting to Toolforge; the archive will be streamed after the remote checks.' );
 			const command = this.toolforgeDeploymentCommand( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE, this.rebuildRedisAndWorkers, this.reuploadVenv );
-			await this.remote( creds, command, fs.createReadStream( archivePath ), fs.statSync( archivePath ).size );
+			await this.remote( creds, command, fs.createReadStream( archivePath ), archiveSize );
 			console.log( '\nBack-end deployment complete.' );
 		} finally {
 			if ( this.askpass ) {
@@ -290,9 +293,26 @@ class Deploy {
 		return new Set( result.stdout.toString( 'utf8' ).split( '\0' ).filter( Boolean ) );
 	}
 
-	archiveEntries( directory, tracked, reuploadVenv = false ) {
+	ignoredFiles( directory ) {
+		const result = spawnSync( 'git', [ 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z', '--', '.' ], { cwd: directory } );
+		if ( result.error || result.status !== 0 ) {
+			this.fail( `Could not list ignored files: ${ result.error ? result.error.message : result.stderr.toString().trim() }` );
+		}
+		return new Set( result.stdout.toString( 'utf8' ).split( '\0' ).filter( Boolean ).map( ( name ) => name.replace( /\/$/, '' ) ) );
+	}
+
+	archiveEntries( directory, tracked, ignored, reuploadVenv = false ) {
 		const entries = [];
-		const visit = ( relative ) => {
+		const trackedDirectories = new Set();
+		for ( const file of tracked ) {
+			const parts = file.split( '/' );
+			parts.pop();
+			while ( parts.length ) {
+				trackedDirectories.add( parts.join( '/' ) );
+				parts.pop();
+			}
+		}
+		const visit = ( relative, ignoredParent = false ) => {
 			for ( const entry of fs.readdirSync( path.join( directory, relative ), { withFileTypes: true } ) ) {
 				const name = relative ? `${ relative }/${ entry.name }` : entry.name;
 				if ( name === 'scripts/credentials.txt' || ( !reuploadVenv && name === 'www/python/venv' ) ) {
@@ -301,13 +321,18 @@ class Deploy {
 				const root = name.split( '/' )[ 0 ];
 				const protectedPath = this.protectedDirectories.includes( root ) || this.protectedFiles.includes( root );
 				const trackedPath = tracked.has( name );
-				const trackedDescendant = protectedPath && entry.isDirectory() &&
-					[ ...tracked ].some( ( file ) => file.startsWith( `${ name }/` ) );
-				if ( !protectedPath || trackedPath ) {
+				const trackedDescendant = entry.isDirectory() && trackedDirectories.has( name );
+				const venvPath = reuploadVenv && ( name === 'www/python/venv' || name.startsWith( 'www/python/venv/' ) );
+				const venvAncestor = reuploadVenv && ( name === 'www' || name === 'www/python' );
+				const ignoredPath = !venvPath && ( ignoredParent || ignored.has( name ) );
+				if ( ignoredPath && !trackedPath && !trackedDescendant && !venvAncestor ) {
+					continue;
+				}
+				if ( ( !protectedPath && !ignoredPath ) || trackedPath || venvAncestor ) {
 					entries.push( name );
 				}
-				if ( entry.isDirectory() && ( !protectedPath || trackedDescendant ) ) {
-					visit( name );
+				if ( entry.isDirectory() && ( ( !protectedPath && !ignoredPath ) || trackedDescendant || venvAncestor ) ) {
+					visit( name, ignoredPath );
 				}
 			}
 		};
@@ -316,7 +341,12 @@ class Deploy {
 	}
 
 	createArchive( directory, archivePath, reuploadVenv = false ) {
-		const entries = this.archiveEntries( directory, this.trackedFiles( directory ), reuploadVenv );
+		console.log( 'Listing tracked and ignored files...' );
+		const tracked = this.trackedFiles( directory );
+		const ignored = this.ignoredFiles( directory );
+		console.log( 'Collecting deployment files...' );
+		const entries = this.archiveEntries( directory, tracked, ignored, reuploadVenv );
+		console.log( `Creating deployment archive (${ entries.length } entries)...` );
 		const input = Buffer.from( entries.map( ( entry ) => `${ entry }\0` ).join( '' ), 'utf8' );
 		const result = spawnSync( 'tar', [ '-C', directory, '-cf', archivePath, '--no-recursion', '--null', '-T', '-' ], {
 			input,
