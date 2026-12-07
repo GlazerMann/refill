@@ -99,3 +99,35 @@ class TestCitoid(unittest.TestCase):
         citation = parsed_citation("https://example.org/")
         self.assertIs(Citoid().apply(citation), citation)
         self.assertEqual(citation.title, "")
+
+    @patch("refill.dataparsers.citoid.session.get")
+    def test_keeps_good_fields_around_malformed_fields(self, get):
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = [
+            {
+                "itemType": "journalArticle",
+                "title": "ShieldSquare Captcha",
+                "date": {"value": "unknown"},
+                "pages": 42,
+                "url": "https://example.org/other",
+                "publisher": "Press",
+            }
+        ]
+        citation = parsed_citation("https://example.org/a%2Fb")
+        citation.title = "Editor title"
+        citation.freezeOriginal()
+        Citoid().apply(citation)
+        self.assertEqual(citation.title, "Editor title")
+        self.assertEqual(citation.url, "https://example.org/a%2Fb")
+        self.assertEqual(citation.publisher, "Press")
+        self.assertIn("a%252Fb", get.call_args.args[0])
+
+    @patch("refill.dataparsers.citoid.session.get")
+    def test_empty_or_invalid_responses_leave_citation_unchanged(self, get):
+        get.return_value.status_code = 200
+        for items in ([], {}, [{}], [None]):
+            with self.subTest(items=items):
+                get.return_value.json.return_value = items
+                citation = parsed_citation("https://example.org/article")
+                self.assertIs(Citoid().apply(citation), citation)
+                self.assertFalse(citation.title)

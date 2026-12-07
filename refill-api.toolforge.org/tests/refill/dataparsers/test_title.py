@@ -21,3 +21,11 @@ class TestTitle(unittest.TestCase):
     def test_missing_soup_is_ignored(self):
         citation = Citation()
         self.assertIs(Title().apply(citation), citation)
+
+    def test_does_not_overwrite_original_title_or_use_empty_html(self):
+        citation = Citation(title="Editor title")
+        citation.raw["soup"] = BeautifulSoup("<title>Alternate</title>", "html.parser")
+        self.assertEqual(Title().apply(citation).title, "Editor title")
+        empty = Citation()
+        empty.raw["soup"] = BeautifulSoup("<title></title>", "html.parser")
+        self.assertFalse(Title().apply(empty).title)

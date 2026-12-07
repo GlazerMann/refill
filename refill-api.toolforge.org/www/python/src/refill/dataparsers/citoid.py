@@ -1,7 +1,8 @@
-from urllib.parse import quote_plus, unquote
+from urllib.parse import quote_plus
 
 from ..models import Citation
 from ..utils import session
+from .title import is_source_title
 
 
 class Citoid:
@@ -35,9 +36,6 @@ class Citoid:
         "www.jstor.org",
     ]
 
-    def __init__(self):
-        pass
-
     def apply(self, citation: Citation) -> Citation:
         if "url" not in citation or "parsedUrl" not in citation.raw:
             return citation
@@ -45,40 +43,58 @@ class Citoid:
         if citation.raw["parsedUrl"].netloc in Citoid.UNSUPPORTED_DOMAINS:
             return citation
 
-        action = Citoid.ENDPOINT + "/mediawiki/"
-        action += quote_plus(unquote(citation.url))
-
+        action = Citoid.ENDPOINT + "/mediawiki/" + quote_plus(citation.url)
         response = session.get(action)
         if response.status_code != 200:
             return citation
+        try:
+            items = response.json()
+        except ValueError:
+            return citation
 
-        data = response.json()[0]
-        citation.type = data["itemType"]
+        if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+            return citation
+        data = items[0]
+        item_type = data.get("itemType")
+        if not isinstance(item_type, str) or not item_type.strip():
+            return citation
+        if not citation.isOriginal("type"):
+            citation.type = item_type
 
-        mapping = Citoid.MAPPING["default"].copy()
-        if citation.type in Citoid.MAPPING:
-            mapping.update(Citoid.MAPPING[citation.type])
-
-        for cfield, value in data.items():
-            if cfield in mapping:
-
-                def flatten(v):
-                    return (
-                        "".join([flatten(e) for e in v])
-                        if isinstance(v, (list,))
-                        else v
-                    )
-
-                flat = flatten(value)
-                if "\ufffd" in flat or "{{" in flat or "}}" in flat:
-                    # \ufffd: UTF-8 replacement character - Citoid's codec has removed some information
-                    # {{ / }}: unrendered template markup - almost never good
-                    continue
-
-                field = mapping[cfield]
+        mapping = {**Citoid.MAPPING["default"], **Citoid.MAPPING.get(item_type, {})}
+        for remote, field in mapping.items():
+            value = data.get(remote)
+            if value is None or citation.isOriginal(field):
+                continue
+            flat = self._text_for_validation(value)
+            if flat is None or any(token in flat for token in ("�", "{{", "}}")):
+                continue
+            if field == "title" and (
+                not is_source_title(value)
+                or value.strip() in (citation.url, data.get("url"))
+            ):
+                continue
+            try:
                 citation[field] = value
-
-        if citation.url == citation.title:
-            citation.title = ""
-
+            except ValueError:
+                # A malformed field should not discard other usable metadata.
+                continue
         return citation
+
+    @staticmethod
+    def _text_for_validation(value):
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            components = []
+            for name in value:
+                if isinstance(name, str):
+                    components.append(name)
+                elif isinstance(name, list) and all(
+                    isinstance(part, str) for part in name
+                ):
+                    components.extend(name)
+                else:
+                    return None
+            return "".join(components)
+        return None
