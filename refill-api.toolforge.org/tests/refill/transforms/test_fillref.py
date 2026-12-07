@@ -44,6 +44,45 @@ class TestFillRef(ContextTestCase):
         self.assertEqual(len(changes), 1)
         self.assertEqual(changes[0]["old"], "[https://example.org Example]")
 
+    def test_preserves_authored_news_and_book_templates(self):
+        text = (
+            "<ref>{{Cite news|title=News|url=https://example.org/news}}</ref>"
+            "<ref>{{Cite book|title=Book|url=https://example.org/book}}</ref>"
+        )
+        with patch("refill.transforms.fillref.DefaultChain", []):
+            result = self.apply(FillRef(self.context), text)
+
+        self.assertEqual(
+            Utils.unmarkWikicode(result),
+            "<ref>{{Cite news|url=https://example.org/news|title=News}}</ref>"
+            "<ref>{{Cite book|url=https://example.org/book|title=Book}}</ref>",
+        )
+        self.assertEqual(len(self.context.changes), 2)
+
+    def test_uses_news_and_book_types_from_provider(self):
+        text = (
+            "<ref>https://example.org/news</ref>" "<ref>https://example.org/book</ref>"
+        )
+
+        def supply_metadata(citation):
+            if citation.url.endswith("/news"):
+                citation.type = "newspaperArticle"
+                citation.title = "News"
+            else:
+                citation.type = "book"
+                citation.title = "Book"
+
+        provider = Mock()
+        provider.apply.side_effect = supply_metadata
+        with patch("refill.transforms.fillref.DefaultChain", [provider]):
+            result = self.apply(FillRef(self.context), text)
+
+        self.assertEqual(
+            Utils.unmarkWikicode(result),
+            "<ref>{{Cite news|url=https://example.org/news|title=News}}</ref>"
+            "<ref>{{Cite book|url=https://example.org/book|title=Book}}</ref>",
+        )
+
     def test_missing_title_reports_error_and_keeps_cleanup_template(self):
         transform = FillRef(self.context)
         with patch("refill.transforms.fillref.DefaultChain", []):
