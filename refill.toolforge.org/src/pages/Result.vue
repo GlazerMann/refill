@@ -47,7 +47,7 @@
 			</v-card-text>
 			<v-progress-linear
 				v-if="loaded"
-				v-model="progressBar"
+				:model-value="progressBar"
 				color="primary"
 				class="mt-0" />
 		</v-card>
@@ -61,13 +61,14 @@
 
 			<!-- eslint-disable vue/no-v-html -->
 			<div
-				v-if="origWikicode && wikicode"
+				v-if="hasDiff"
 				v-html="diff" />
 			<!-- eslint-enable vue/no-v-html -->
 			<label for="result-wikicode">{{ msg( 'result-wikicode' ) }}</label>
 			<v-textarea
 				id="result-wikicode"
 				v-model="wikicode"
+				:readonly="state !== 'SUCCESS'"
 				rows="10"
 				variant="outlined"
 			/>
@@ -88,7 +89,7 @@
 						color="#4169E1"
 						variant="flat"
 						rounded="lg"
-						:disabled="!wikiAction"
+						:disabled="!canSave"
 						@click="savePage">
 						{{ msg( 'previewandsave' ) }}
 					</v-btn>
@@ -162,24 +163,13 @@
 
 <script>
 import oboe from 'oboe';
-// import get from 'lodash/get';
-// import isEmpty from 'lodash/isEmpty';
-
-// Shim for lodash functions
-const get = ( obj, path, defaultValue = undefined ) => {
-	const travel = ( regexp ) => String.prototype.split
-		.call( path, regexp )
-		.filter( Boolean )
-		.reduce( ( res, key ) => ( res !== null && res !== undefined ? res[ key ] : res ), obj );
-	const result = travel( /[,[\]]+?/ ) || travel( /[,[\].]+?/ );
-	return result === undefined || result === obj ? defaultValue : result;
-};
-const isEmpty = ( obj ) => [ Object, Array ].includes( ( obj || {} ).constructor ) && !Object.entries( ( obj || {} ) ).length;
-
 import { WikEdDiff } from 'wdiff';
 import URI from 'urijs';
+import { markRaw } from 'vue';
 import ChangeDetails from '../components/ChangeDetails';
 import ErrorDetails from '../components/ErrorDetails';
+
+const terminal = new Set( [ 'SUCCESS', 'FAILURE', 'REVOKED' ] );
 
 export default {
 	components: {
@@ -198,23 +188,32 @@ export default {
 			task: {},
 			errors: [],
 			changes: [],
-			wikicode: '',
-			markedWikicode: '',
-			origWikicode: '',
+			wikicode: null,
+			markedWikicode: null,
+			origWikicode: null,
 			diff: '',
 			summary: '',
 			startTime: '',
 			editTime: '',
 			wikiAction: '',
-			showTaskInfo: false
+			showTaskInfo: false,
+			activeStream: null,
+			changeClickHandler: null,
+			errorClickHandler: null
 		};
 	},
 	computed: {
 		progressBar() {
 			return this.stepPercentage * 100;
 		},
+		hasDiff() {
+			return this.origWikicode !== null && this.wikicode !== null;
+		},
+		canSave() {
+			return this.state === 'SUCCESS' && this.hasDiff && Boolean( this.wikiAction );
+		},
 		failureDescription() {
-			const error = get( this.task, 'info.error', {} );
+			const error = ( this.task.info && this.task.info.error ) || {};
 			if ( error.code === 'redirect' || error.code === 'missing-page' ) {
 				return this.msg( 'task-error-' + error.code );
 			}
@@ -225,95 +224,114 @@ export default {
 		}
 	},
 	methods: {
+		stopStream() {
+			const active = this.activeStream;
+			this.activeStream = null;
+			if ( active ) {
+				active.abort();
+			}
+		},
 		fetchData() {
-			this.loaded = false;
+			this.stopStream();
+			Object.assign( this, this.$options.data.call( this ), {
+				changeClickHandler: this.changeClickHandler,
+				errorClickHandler: this.errorClickHandler
+			} );
 			this.taskId = this.$route.params.taskId;
 			this.taskName = this.$route.params.taskName;
 			this.streamData();
 		},
-
 		streamData() {
-			// Stream status with Oboe.js
-			oboe( {
-				url: this.$config.api + '/statusStream/' + this.taskName + '/' + this.taskId
-			} )
-				.node( '{state info}', ( node ) => {
-					this.loaded = true;
-					this.task = node;
-					this.state = this.task.state;
-					switch ( this.state ) {
-						case 'PROGRESS': {
-							// Show progress for the whole task and the current step
-							const stepPercentage = get( this.task.info.transforms,
-								[ this.task.info.overall.currentTransform, 'percentage' ]
-							);
-							if ( stepPercentage ) {
-								this.stepPercentage = stepPercentage;
-							}
+			const stream = oboe( {
+				url: this.$config.api + '/statusStream/' + encodeURIComponent( this.taskName ) +
+					'/' + encodeURIComponent( this.taskId )
+			} );
+			this.activeStream = markRaw( stream );
+			let receivedFrame = false;
+			stream.node( '{state info}', ( node ) => {
+				if ( this.activeStream !== stream || terminal.has( this.state ) ) {
+					return;
+				}
+				receivedFrame = true;
+				this.updateResult( node );
+			} ).done( () => {
+				if ( this.activeStream !== stream ) {
+					return;
+				}
+				this.activeStream = null;
+				if ( !receivedFrame ) {
+					this.markBackendError();
+				} else if ( !terminal.has( this.state ) ) {
+					this.streamData();
+				}
+			} ).fail( () => {
+				if ( this.activeStream === stream ) {
+					this.activeStream = null;
+					this.markBackendError();
+				}
+			} );
+		},
+		markBackendError() {
+			this.loaded = true;
+			this.running = false;
+			this.state = 'BACKEND_ERROR';
+		},
+		updateResult( node ) {
+			const info = node.info || {};
+			this.loaded = true;
+			this.task = node;
+			this.state = node.state;
+			this.running = this.state === 'PROGRESS' || this.state === 'STARTED';
+			if ( this.state === 'SUCCESS' ) {
+				this.percentage = 1;
+				this.stepPercentage = 1;
+			} else if ( info.overall ) {
+				const transform = info.transforms && info.transforms[ info.overall.currentTransform ];
+				const step = transform && transform.percentage;
+				this.stepPercentage = Number.isFinite( step ) ? step : 0;
+				this.percentage = Number.isFinite( info.overall.percentage ) ? info.overall.percentage : 0;
+			}
 
-							this.percentage = this.task.info.overall.percentage;
-							this.running = true;
-							break;
-						}
-						case 'SUCCESS':
-							this.percentage = 1;
-							this.stepPercentage = 1;
-							this.running = false;
-							break;
-						case 'FAILURE':
-						case 'REVOKED':
-						case 'PENDING':
-							this.running = false;
-							return;
-					}
+			if ( typeof info.wikicode === 'string' ) {
+				this.wikicode = info.wikicode;
+				this.markedWikicode = typeof info.markedWikicode === 'string' ?
+					info.markedWikicode : info.wikicode;
+			}
+			if ( typeof info.origWikicode === 'string' ) {
+				this.origWikicode = info.origWikicode;
+			}
+			if ( Array.isArray( info.changes ) ) {
+				this.changes = info.changes;
+			}
+			if ( Array.isArray( info.errors ) ) {
+				this.errors = info.errors;
+			}
+			if ( this.hasDiff ) {
+				const wdiff = new WikEdDiff();
+				wdiff.config.msg[ 'wiked-diff-empty' ] = this.msg( 'result-no-difference' );
+				this.diff = wdiff.diff( this.origWikicode, this.markedWikicode );
+			}
 
-					// Show result and compute diff
-					this.changes = this.task.info.changes;
-					this.errors = this.task.info.errors;
-					this.wikicode = this.task.info.wikicode;
-					this.markedWikicode = this.task.info.markedWikicode;
-					const origWikicode = get( this.task, 'info.origWikicode' );
-					if ( origWikicode ) {
-						this.origWikicode = origWikicode;
-					}
+			const wikipage = info.wikipage;
+			if ( wikipage && wikipage.path && wikipage.domain && wikipage.protocol && wikipage.upage &&
+				wikipage.editTime && wikipage.startTime ) {
+				this.wikiAction = URI( wikipage.path )
+					.domain( wikipage.domain )
+					.protocol( wikipage.protocol )
+					.query( { title: wikipage.upage, action: 'submit' } )
+					.toString();
+				this.editTime = wikipage.editTime;
+				this.startTime = wikipage.startTime;
+			}
 
-					const wdiff = new WikEdDiff();
-					wdiff.config.msg[ 'wiked-diff-empty' ] = this.msg( 'result-no-difference' );
-					this.diff = wdiff.diff( this.origWikicode, this.markedWikicode );
-
-					// Construct fake edit form
-					const wikipage = get( this.task, 'info.wikipage' );
-					if ( !isEmpty( wikipage ) ) {
-						this.wikiAction = URI( wikipage.path )
-							.domain( wikipage.domain )
-							.protocol( wikipage.protocol )
-							.query( {
-								title: wikipage.upage,
-								action: 'submit'
-							} )
-							.toString();
-						this.editTime = wikipage.editTime;
-						this.startTime = wikipage.startTime;
-					}
-
-					// Generate edit summary
-					const fillCount = get( this.task, 'info.transforms.FillRef.metadata.count', 0 );
-					this.summary = this.msg( 'summary', fillCount, 0, 'reFill 2' );
-				} )
-				.done( () => {
-					if ( this.state === 'PROGRESS' ) {
-						console.log( 'Not done yet - Initiating another request' );
-						this.streamData();
-					}
-				} )
-				.fail( () => {
-					this.loaded = true;
-					this.running = false;
-					this.state = 'BACKEND_ERROR';
-				} );
+			const fill = info.transforms && info.transforms.FillRef;
+			const fillCount = fill && fill.metadata ? fill.metadata.count || 0 : 0;
+			this.summary = this.msg( 'summary', fillCount, 0, 'reFill 2' );
 		},
 		savePage() {
-			this.$refs.form.submit();
+			if ( this.canSave ) {
+				this.$refs.form.submit();
+			}
 		}
 	},
 	watch: {
@@ -323,12 +341,19 @@ export default {
 		this.fetchData();
 	},
 	mounted() {
-		window.refillChangeClickHandler = ( id ) => {
-			this.$refs.changeDialog.review( id );
-		};
-		window.refillErrorClickHandler = ( id ) => {
-			this.$refs.errorDialog.review( id );
-		};
+		this.changeClickHandler = ( id ) => this.$refs.changeDialog && this.$refs.changeDialog.review( id );
+		this.errorClickHandler = ( id ) => this.$refs.errorDialog && this.$refs.errorDialog.review( id );
+		window.refillChangeClickHandler = this.changeClickHandler;
+		window.refillErrorClickHandler = this.errorClickHandler;
+	},
+	beforeUnmount() {
+		this.stopStream();
+		if ( window.refillChangeClickHandler === this.changeClickHandler ) {
+			delete window.refillChangeClickHandler;
+		}
+		if ( window.refillErrorClickHandler === this.errorClickHandler ) {
+			delete window.refillErrorClickHandler;
+		}
 	}
 };
 </script>
