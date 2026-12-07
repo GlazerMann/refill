@@ -82,6 +82,17 @@ The script prompts for the SSH key passphrase before building or archiving, so n
 
 The deployment script verifies the tool account, its home directory, the Kubernetes namespace, and the managed webservice and worker before uploading. By default it overlays the uploaded files without purging the tool home, then performs Kubernetes rollout restarts of `refill-worker` and the webservice so they load the changes. Redis, job definitions, and environment settings are left unchanged; files removed locally remain on Toolforge. Services continue running during the upload and may see a mixture of old and new files; restarting can interrupt active jobs and cause brief downtime. The script checks the worker rollout and Celery response, then the webservice rollout and public API readiness. If a step fails, deployment stops; inspect its error and the Toolforge logs before retrying.
 
+Python processes do not automatically reload already imported code, so a default deployment restarts both the webservice (Flask) and the worker Celery). For `novem-test`, the restart commands are:
+
+```bash
+# worker
+kubectl --namespace=tool-novem-test rollout restart deployment/refill-worker
+# webservice
+kubectl --namespace=tool-novem-test rollout restart deployment/novem-test
+```
+
+The script waits for the worker rollout and a Celery response before restarting the webservice, then waits for the webservice rollout. For other tools, the namespace and webservice deployment use the configured tool name.
+
 Use `node scripts/deploy.js --rebuild-redis-and-workers` to explicitly rebuild the managed infrastructure. For a first deployment without a remote environment, also specify `--reupload-venv` (and `--pip-install` if the local environment needs building). This stops the webservice, deletes and recreates only the `refill-worker` and `redis` jobs, and recreates `REDIS_PASSWORD`, `CELERY_CONFIG_MODULE`, and `REFILL_TOOL_NAME`. It also removes unprotected home-directory files before extracting the upload, but preserves the remote venv unless `--reupload-venv` is set. This causes downtime, interrupts active jobs, and discards Redis's queued tasks and stored results. Other jobs and environment variables are not reset. The Celery queue is `refill-<tool name>`.
 
 The script does not delete legacy deployments it did not create. In particular,
