@@ -42,6 +42,10 @@ class CiteTemplate(Formatter):
     TEMPLATE_FALLBACK = {
         "webpage": "Cite web",
         "bookSection": "Cite book",
+        "book": "Cite book",
+        "manuscript": "Cite book",
+        "magazineArticle": "Cite news",
+        "newspaperArticle": "Cite news",
         "default": "Cite web",
         "journalArticle": "Cite journal",
     }
