@@ -15,11 +15,14 @@ class TestArchiveIs(unittest.TestCase):
         )
         ArchiveIs().apply(citation)
         self.assertEqual(citation.url, "https://example.org/page")
-        # TODO: Expected HTTPS, but the archive URL stays HTTP; investigate and fix?
         self.assertEqual(
             citation.archiveurl,
-            "http://archive.is/20200102030405/https://example.org/page",
+            "https://archive.is/20200102030405/https://example.org/page",
         )
+
+        self.assertEqual(citation.archivedate.isoformat(), "2020-01-02")
+        self.assertEqual(citation.raw["parsedUrl"].host, "example.org")
+        self.assertNotIn("soup", citation.raw)
 
     def test_other_domains_are_ignored(self):
         citation = parsed_citation("https://example.org/a")
