@@ -25,7 +25,7 @@ class ParseSpecial:
             "fields": {
                 "date": {
                     "element": lambda e: e.name == "a"
-                    and e["href"].startswith("/schedules")
+                    and e.get("href", "").startswith("/schedules")
                     and e.find_all("span", {"class", "time"}),
                     "value": lambda e: str(e.contents[0]).split(",", 1)[-1].strip(),
                 },
@@ -56,6 +56,8 @@ class ParseSpecial:
 
         for rule in matchedRules:
             for field in rule["fields"]:
+                if citation.isOriginal(field):
+                    continue
                 f = rule["fields"][field]
                 el = citation.raw["soup"].find(f["element"])
                 if not el:
@@ -64,9 +66,8 @@ class ParseSpecial:
                 if callable(f["value"]):
                     try:
                         citation[field] = f["value"](el)
-                    except Exception as e:
-                        # Webpages change frequently, so extractor errors shouldn't fail the entire task
-                        print(e)
+                    except (IndexError, KeyError, TypeError, ValueError):
+                        continue
                 elif isinstance(f["value"], (str,)):
                     citation[field] = f["value"]
                 else:

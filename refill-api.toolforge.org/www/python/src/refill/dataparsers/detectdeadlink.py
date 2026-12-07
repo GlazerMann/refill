@@ -17,12 +17,16 @@ class DetectDeadLink:
             return citation
 
         origUrl = citation.raw["parsedUrl"]
-        finalUrl = furl(citation.raw["downloaded"].url.strip("/"))
+        finalUrl = furl(citation.raw["downloaded"].url)
 
-        if finalUrl.path.segments and finalUrl.path.segments[-1] == "":
-            finalUrl.path.segments.pop()
-
-        if len(origUrl.path.segments) > 3 and len(finalUrl.path.segments) < 2:
+        home_paths = {"", "index.html", "index.htm", "index.php"}
+        origin_is_home = (
+            str(origUrl.path).strip("/") in home_paths and not origUrl.query
+        )
+        destination_is_home = (
+            str(finalUrl.path).strip("/") in home_paths and not finalUrl.query
+        )
+        if not origin_is_home and destination_is_home:
             raise HomepageRedirectError(citation.url)
 
         return citation
