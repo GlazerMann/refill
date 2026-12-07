@@ -54,6 +54,30 @@ test( 'execute selects dependency preparation from --pip-install', async () => {
 	}
 } );
 
+test( 'rebuild option is parsed and passed to the remote command', async () => {
+	const previousArgv = process.argv;
+	let instance;
+	try {
+		process.argv = [ process.execPath, 'deploy.js', '--rebuild-redis-and-workers' ];
+		instance = new Deploy();
+	} finally {
+		process.argv = previousArgv;
+	}
+	instance.loadCredentials = () => ( { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' } );
+	instance.setupPassphrase = async () => {};
+	instance.secureKeyIfNeeded = () => {};
+	instance.preparePythonDependencies = () => {};
+	instance.createArchive = ( directory, file ) => fs.writeFileSync( file, 'archive' );
+	instance.toolforgeDeploymentCommand = ( name, type, rebuild ) => {
+		assert.equal( name, 'example' );
+		assert.equal( type, 'python3.13' );
+		assert.equal( rebuild, true );
+		throw new Error( 'stop before remote connection' );
+	};
+
+	await assert.rejects( instance.execute(), /stop before remote connection/ );
+} );
+
 test( 'execute uploads the archive without requiring or running Selenium', async ( t ) => {
 	const instance = new Deploy();
 	instance.seleniumRunner = path.join( __filename, 'missing' );
@@ -472,6 +496,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	run( 'git', [ 'init', '-q' ], { cwd: local } );
 	write( local, 'new-file', 'deployed' );
 	write( home, 'old-file', 'still present during stop' );
+	write( home, 'new-file', 'previous version' );
 	deploy.createArchive( local, archive );
 
 	write( bin, 'webservice', '#!/bin/sh\nprintf "webservice %s\\n" "$*" >> "$TRACE"\nread -r ignored || :\n' );
@@ -483,6 +508,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 		'[ "$1" = "--namespace=tool-$TOOL_NAME" ] || exit 8',
 		'shift',
 		'if [ "$FAIL_ON" = "kubectl $1 $2" ]; then exit 7; fi',
+		'if [ "$1 $2" = "rollout restart" ] && [ "$(cat "$HOME/new-file")" != deployed ]; then exit 4; fi',
 		'if [ "$1 $2" = "get deployments" ] && [ "$3" = "-l" ]; then',
 		'  case "$5" in --field-selector=metadata.name=*) target=${5#--field-selector=metadata.name=};; *) echo "missing name field selector" >&2; exit 9;; esac',
 		'  if [ -n "$FIRST_RUN" ] || [ -n "$NO_RESOURCES" ] || [ "$target" = "$FOREIGN_JOB" ] || { [ "$target" = "$TOOL_NAME" ] && [ -n "$FOREIGN_WEB" ]; }; then exit; fi',
@@ -523,8 +549,56 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	const shellTemp = process.platform === 'win32' ? run( bash, [ '-c', 'cygpath -u "$1"', '_', temp ] ).trim() : temp;
 	const shellHome = `${ shellTemp }/${ toolName }`;
 	const secret = 'secret $with ! symbols';
-	const command = `PATH="${ shellBin }:$PATH"; ${ deploy.toolforgeDeploymentCommand( toolName, 'python3.13', shellTemp ) }`;
+	const command = `PATH="${ shellBin }:$PATH"; ${ deploy.toolforgeDeploymentCommand( toolName, 'python3.13', true, shellTemp ) }`;
 	const env = { ...process.env, HOME: shellHome, TRACE: trace, CAPTURED: captured, TOOL_NAME: toolName };
+	const restartCommand = `PATH="${ shellBin }:$PATH"; ${ deploy.toolforgeDeploymentCommand( toolName, 'python3.13', false, shellTemp ) }`;
+	const restart = spawnSync( bash, [ '-c', restartCommand ], {
+		env,
+		input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+		encoding: 'utf8'
+	} );
+	assert.equal( restart.status, 0, restart.stderr );
+	assert.equal( fs.readFileSync( path.join( home, 'old-file' ), 'utf8' ), 'still present during stop' );
+	assert.equal( fs.readFileSync( path.join( home, 'new-file' ), 'utf8' ), 'deployed' );
+	assert.equal( fs.existsSync( captured ), false );
+	const restartCalls = fs.readFileSync( trace, 'utf8' );
+	assert.match( restartCalls, /rollout restart deployment\/refill-worker/ );
+	assert.match( restartCalls, new RegExp( `rollout restart deployment/${ toolName }` ) );
+	assert.ok( restartCalls.indexOf( 'rollout restart deployment/refill-worker' ) < restartCalls.indexOf( `rollout restart deployment/${ toolName }` ) );
+	assert.match( restartCalls, /rollout status deployment\/refill-worker/ );
+	assert.match( restartCalls, new RegExp( `rollout status deployment/${ toolName }` ) );
+	assert.doesNotMatch( restartCalls, /toolforge jobs (delete|run|restart)|toolforge envvars|webservice / );
+	assert.doesNotMatch( restart.stdout, /Removing existing unprotected files/ );
+
+	for ( const failure of [
+		{ options: { FIRST_RUN: 'yes' }, message: /Managed webservice not found/ },
+		{ options: { FOREIGN_JOB: 'refill-worker' }, message: /Managed refill-worker job not found/ },
+		{ options: { LEGACY: 'yes' }, message: /Legacy deployments require a separate migration/ }
+	] ) {
+		write( home, 'old-file', 'preserve on mismatch' );
+		write( home, 'new-file', 'preserve before preflight' );
+		fs.writeFileSync( trace, '' );
+		const refused = spawnSync( bash, [ '-c', restartCommand ], {
+			env: { ...env, ...failure.options },
+			input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+			encoding: 'utf8'
+		} );
+		assert.notEqual( refused.status, 0 );
+		assert.match( refused.stderr, failure.message );
+		assert.equal( fs.readFileSync( path.join( home, 'old-file' ), 'utf8' ), 'preserve on mismatch' );
+		assert.equal( fs.readFileSync( path.join( home, 'new-file' ), 'utf8' ), 'preserve before preflight' );
+		assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), /jobs restart|rollout restart/ );
+	}
+	fs.writeFileSync( trace, '' );
+	const restartFailed = spawnSync( bash, [ '-c', restartCommand ], {
+		env: { ...env, FAIL_ON: 'kubectl rollout restart' },
+		input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+		encoding: 'utf8'
+	} );
+	assert.notEqual( restartFailed.status, 0 );
+	assert.doesNotMatch( fs.readFileSync( trace, 'utf8' ), new RegExp( `rollout restart deployment/${ toolName }|jobs delete|envvars` ) );
+	write( home, 'old-file', 'still present during stop' );
+	fs.writeFileSync( trace, '' );
 	const result = spawnSync( bash, [ '-c', command ], {
 		env,
 		input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),

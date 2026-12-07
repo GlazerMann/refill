@@ -3,10 +3,10 @@
  * Deploys the ReFill back end to Toolforge:
  *   1. Optionally build the target Python virtual environment with Docker
  *   2. SSH into login.toolforge.org and `become` the tool account
- *   3. Stop the ReFill webservice and jobs before replacing their files
- *   4. Upload the files, recreate Redis and the worker, and start the webservice
+ *   3. Upload the files and restart the webservice and worker
+ *   4. Optionally recreate Redis, the worker, and their settings
  *
- * Usage: node scripts/deploy.js [--pip-install]
+ * Usage: node scripts/deploy.js [--pip-install] [--rebuild-redis-and-workers]
  *
  * Requires Node 18+, Git, the OpenSSH client (ssh), and tar on your PATH. Docker Compose is required for --pip-install.
  * Credentials are read from scripts/credentials.txt (copy scripts/credentials.example.txt).
@@ -25,6 +25,7 @@ class Deploy {
 	constructor() {
 		this.args = new Set( process.argv.slice( 2 ) );
 		this.pipInstall = this.args.has( '--pip-install' );
+		this.rebuildRedisAndWorkers = this.args.has( '--rebuild-redis-and-workers' );
 		this.apiDir = path.resolve( __dirname, '..' );
 		this.credentialsPath = path.join( __dirname, 'credentials.txt' );
 		this.protectedDirectories = [ '.kube', '.toolskube', 'logs' ];
@@ -36,7 +37,7 @@ class Deploy {
 
 	async execute() {
 		for ( const arg of this.args ) {
-			if ( arg !== '--pip-install' ) {
+			if ( arg !== '--pip-install' && arg !== '--rebuild-redis-and-workers' ) {
 				this.fail( `Unknown option: ${ arg }` );
 			}
 		}
@@ -51,7 +52,7 @@ class Deploy {
 			this.createArchive( this.apiDir, archivePath );
 			console.warn( 'Warning: the upload includes ignored files other than scripts/credentials.txt. Toolforge files may be publicly readable.' );
 			console.log( 'Connecting to Toolforge; the archive will be streamed after the remote checks.' );
-			const command = this.toolforgeDeploymentCommand( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE );
+			const command = this.toolforgeDeploymentCommand( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE, this.rebuildRedisAndWorkers );
 			await this.remote( creds, command, fs.createReadStream( archivePath ), fs.statSync( archivePath ).size );
 			console.log( '\nBack-end deployment complete.' );
 		} finally {
@@ -320,19 +321,33 @@ class Deploy {
 		}
 	}
 
-	deploymentCommand() {
+	deploymentCommand( replaceExisting = true ) {
 		const exclusions = [ ...this.protectedDirectories, ...this.protectedFiles ].map( ( name ) => `! -name "${ name }"` ).join( ' ' );
 		return [
 			'cd ~',
 			'[ "$PWD" != / ]',
-			'echo "Removing existing unprotected files..."',
-			`find . -mindepth 1 -maxdepth 1 ${ exclusions } -exec rm -rf -- {} +`,
+			...( replaceExisting ? [
+				'echo "Removing existing unprotected files..."',
+				`find . -mindepth 1 -maxdepth 1 ${ exclusions } -exec rm -rf -- {} +`
+			] : [] ),
 			'echo "Extracting deployment archive..."',
 			'tar -xf -',
 			// Windows tar loses executable permissions; restore them for virtualenv commands after upload.
 			'echo "Restoring virtual environment executable permissions..."',
 			'if [ -d www/python/venv/bin ]; then find www/python/venv/bin -maxdepth 1 -type f ! -name "activate*" -exec chmod a+x -- {} +; fi',
 			'echo "Remote file deployment complete."'
+		].join( ' && ' );
+	}
+
+	checkRestartInfrastructure( toolName ) {
+		return [
+			'jobs=$(toolforge jobs list)',
+			`legacy=$(kube get deployment ${ toolName }-worker ${ toolName }-scheduler --ignore-not-found -o name)`,
+			'if [ -n "$legacy" ]; then echo "Legacy deployments require a separate migration; refusing to replace files:" >&2; printf "%s\\n" "$legacy" >&2; exit 1; fi',
+			`managedweb=$(kube get deployments -l app.kubernetes.io/managed-by=webservice,name=${ toolName } --field-selector=metadata.name=${ toolName } -o name)`,
+			'if [ -z "$managedweb" ]; then echo "Managed webservice not found; refusing to replace files. Use --rebuild-redis-and-workers to set up managed infrastructure." >&2; exit 1; fi',
+			`worker=$(kube get deployments -l "app.kubernetes.io/created-by=${ toolName },app.kubernetes.io/managed-by=toolforge-jobs-framework,app.kubernetes.io/name=refill-worker" --field-selector=metadata.name=refill-worker -o name)`,
+			'if [ -z "$worker" ] || ! printf "%s\\n" "$jobs" | grep -Eq "[|][[:space:]]*refill-worker[[:space:]]*[|]"; then echo "Managed refill-worker job not found; refusing to replace files. Use --rebuild-redis-and-workers to set up managed infrastructure." >&2; exit 1; fi'
 		].join( ' && ' );
 	}
 
@@ -379,6 +394,11 @@ class Deploy {
 			'printf "Public API not ready (HTTP %s; curl exit %s); retrying (%s/20)...\\n" "${status:-unavailable}" "$curl_status" "$attempt"; sleep 3; attempt=$((attempt + 1)); done; }';
 	}
 
+	workerReadinessCommand( toolName ) {
+		const projectPath = `/data/project/${ toolName }`;
+		return `{ attempt=0; until kube exec deployment/refill-worker -- ${ projectPath }/www/python/venv/bin/python -m celery --workdir ${ projectPath }/www/python/src --config celeryconfig_toolforge -A refill.tasks inspect --timeout=5 ping > /dev/null 2>&1; do attempt=$((attempt + 1)); if [ "$attempt" -ge 6 ]; then echo "Celery did not respond; inspect the refill-worker logs and Redis connection." >&2; kube get pods >&2; echo "--- ${ projectPath }/refill-worker.err (last 40 lines) ---" >&2; tail -n 40 ${ projectPath }/refill-worker.err >&2; echo "--- ${ projectPath }/refill-worker.out (last 15 lines) ---" >&2; tail -n 15 ${ projectPath }/refill-worker.out >&2; exit 1; fi; sleep 5; done; }`;
+	}
+
 	rebuildToolforge( toolName, webserviceType ) {
 		const projectPath = `/data/project/${ toolName }`;
 		return [
@@ -392,7 +412,7 @@ class Deploy {
 			`toolforge jobs run --image ${ webserviceType } --command "${ projectPath }/www/python/venv/bin/python -m celery --workdir ${ projectPath }/www/python/src --config celeryconfig_toolforge -A refill.tasks worker -Q refill-${ toolName } --loglevel=INFO" --continuous --emails none refill-worker`,
 			'kube rollout status deployment/refill-worker --timeout=120s',
 			'echo "Waiting for the Celery worker to respond through Redis..."',
-			`{ attempt=0; until kube exec deployment/refill-worker -- ${ projectPath }/www/python/venv/bin/python -m celery --workdir ${ projectPath }/www/python/src --config celeryconfig_toolforge -A refill.tasks inspect --timeout=5 ping > /dev/null 2>&1; do attempt=$((attempt + 1)); if [ "$attempt" -ge 6 ]; then echo "Celery did not respond; inspect the refill-worker logs and Redis connection." >&2; kube get pods >&2; echo "--- ${ projectPath }/refill-worker.err (last 40 lines) ---" >&2; tail -n 40 ${ projectPath }/refill-worker.err >&2; echo "--- ${ projectPath }/refill-worker.out (last 15 lines) ---" >&2; tail -n 15 ${ projectPath }/refill-worker.out >&2; exit 1; fi; sleep 5; done; }`,
+			this.workerReadinessCommand( toolName ),
 			`webservice ${ webserviceType } start`,
 			`kube rollout status deployment/${ toolName } --timeout=120s`,
 			'echo "Checking the public API..."',
@@ -401,7 +421,23 @@ class Deploy {
 		].join( ' && ' );
 	}
 
-	toolforgeDeploymentCommand( toolName, webserviceType, projectHome = '/data/project' ) {
+	restartToolforge( toolName ) {
+		return [
+			'unset redis_password',
+			'echo "Restarting the ReFill worker..."',
+			'kube rollout restart deployment/refill-worker',
+			'kube rollout status deployment/refill-worker --timeout=120s',
+			'echo "Waiting for the Celery worker to respond through Redis..."',
+			this.workerReadinessCommand( toolName ),
+			'echo "Restarting the ReFill webservice..."',
+			`kube rollout restart deployment/${ toolName }`,
+			`kube rollout status deployment/${ toolName } --timeout=120s`,
+			'echo "Checking the public API..."',
+			this.publicApiReadinessCommand( toolName )
+		].join( ' && ' );
+	}
+
+	toolforgeDeploymentCommand( toolName, webserviceType, rebuildRedisAndWorkers = false, projectHome = '/data/project' ) {
 		return [
 			'set -o pipefail',
 			'IFS= read -r redis_password',
@@ -410,10 +446,10 @@ class Deploy {
 			'namespace=$(kubectl config view --minify -o "jsonpath={.contexts[0].context.namespace}")',
 			`{ [ "$namespace" = "tool-${ toolName }" ] || { printf "Wrong Kubernetes namespace: expected tool-${ toolName }, got [%s] on %s; refusing deployment.\\n" "$namespace" "$(hostname)" >&2; exit 1; }; }`,
 			`kube() { kubectl --namespace=tool-${ toolName } "$@"; }`,
-			`( ${ this.removeManagedInfrastructure( toolName, webserviceType ) } ) < /dev/null`,
+			`( ${ rebuildRedisAndWorkers ? this.removeManagedInfrastructure( toolName, webserviceType ) : this.checkRestartInfrastructure( toolName ) } ) < /dev/null`,
 			'echo "REFILL_DEPLOY_ARCHIVE_READY"',
-			this.deploymentCommand(),
-			this.rebuildToolforge( toolName, webserviceType )
+			this.deploymentCommand( rebuildRedisAndWorkers ),
+			rebuildRedisAndWorkers ? this.rebuildToolforge( toolName, webserviceType ) : this.restartToolforge( toolName )
 		].join( ' && ' );
 	}
 

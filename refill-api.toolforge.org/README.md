@@ -80,19 +80,9 @@ node scripts/deploy.js
 
 The script prompts for the SSH key passphrase before building or archiving, so no further input is needed during deployment. By default, it reuses `www/python/venv` without Docker; the environment must already be complete and built for the selected tool name and Python version. The script checks for the Python and Celery executables and rejects an environment older than `requirements.txt`, but does not otherwise verify its dependencies. Use `node scripts/deploy.js --pip-install` to rebuild it after changing the tool name, Python version or dependencies.
 
-The deployment script verifies the tool account, its home directory and the
-current Kubernetes namespace before making changes. It lists deployments and
-jobs, checks ownership labels for the resources it manages, then stops the
-webservice and deletes only the `refill-worker` and `redis` jobs before
-replacing files. It deletes and recreates `REDIS_PASSWORD`,
-`CELERY_CONFIG_MODULE` and `REFILL_TOOL_NAME`, then recreates Redis, the worker
-and the webservice. The Celery queue is `refill-<tool name>`. Other jobs and
-environment variables are not reset. This
-causes downtime, interrupts active jobs, and discards Redis's queued tasks and
-stored results. The script waits for the pods to stop before replacing files,
-checks the recreated deployments, pings Celery through Redis, and retries the
-public API readiness check while it starts. If a step fails, the deployment
-stops; inspect its error and the Toolforge logs before retrying.
+The deployment script verifies the tool account, its home directory, the Kubernetes namespace, and the managed webservice and worker before uploading. By default it overlays the uploaded files without purging the tool home, then performs Kubernetes rollout restarts of `refill-worker` and the webservice so they load the changes. Redis, job definitions, and environment settings are left unchanged; files removed locally remain on Toolforge. Services continue running during the upload and may see a mixture of old and new files; restarting can interrupt active jobs and cause brief downtime. The script checks the worker rollout and Celery response, then the webservice rollout and public API readiness. If a step fails, deployment stops; inspect its error and the Toolforge logs before retrying.
+
+Use `node scripts/deploy.js --rebuild-redis-and-workers` to explicitly rebuild the managed infrastructure, including for a first deployment. This stops the webservice, deletes and recreates only the `refill-worker` and `redis` jobs, and recreates `REDIS_PASSWORD`, `CELERY_CONFIG_MODULE`, and `REFILL_TOOL_NAME`. It also removes unprotected home-directory files before extracting the upload. This causes downtime, interrupts active jobs, and discards Redis's queued tasks and stored results. Other jobs and environment variables are not reset. The Celery queue is `refill-<tool name>`.
 
 The script does not delete legacy deployments it did not create. In particular,
 the existing `refill-api-worker` and `refill-api-scheduler` deployments use
@@ -101,7 +91,7 @@ the script refuses to proceed while those legacy deployments exist. Switching
 to the private Redis setup also changes where task results are stored, so old
 results will not be available through the new backend.
 
-The script replaces the tool's unprotected home-directory files, including the Python environment; this can remove other unprotected files as well. Other ignored files are still included in the upload and may be publicly readable. With `--pip-install`, it builds the Python environment with Docker before creating the upload archive or connecting to Toolforge. An existing local `www/python/venv` is temporarily moved aside during the rebuild, restored if the Docker step fails, and replaced by the newly built environment on success. Docker with Compose is required for `--pip-install`. The tool name determines the Docker mount and venv paths. The selected webservice type also selects the worker image, Python executable, and matching Toolforge Docker image. The dependencies in `requirements.txt` are pinned for Python 3.13, so use a `python3.13` webservice type.
+The upload includes ignored files other than `scripts/credentials.txt`; they may be publicly readable. With `--pip-install`, the script builds the Python environment with Docker before creating the upload archive or connecting to Toolforge. An existing local `www/python/venv` is temporarily moved aside during the rebuild, restored if the Docker step fails, and replaced by the newly built environment on success. The default upload overlays the remote environment, so old packages or files can remain even after `--pip-install`; use `--pip-install --rebuild-redis-and-workers` when a clean remote environment is required, with the destructive effects described above. Docker with Compose is required for `--pip-install`. The tool name determines the Docker mount and venv paths. The selected webservice type selects the Docker image and Python executable; it changes the running webservice and worker images only when rebuilding infrastructure. The dependencies in `requirements.txt` are pinned for Python 3.13, so use a `python3.13` webservice type.
 
 ### Isolated novem-test worker (manual setup)
 
