@@ -1,4 +1,4 @@
-name: Deploy script tests
+name: Jest tests
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  deploy-tests:
+  jest:
     runs-on: ubuntu-latest
 
     steps:
@@ -25,9 +25,9 @@ jobs:
         working-directory: refill.toolforge.org
         run: npm ci
 
-      - name: Test front end deploy script
+      - name: Run front end Jest tests
         working-directory: refill.toolforge.org
-        run: npm run test:deploy -- --runInBand
+        run: npm run test:jest -- --runInBand
 
       - name: Test back end deploy script
         working-directory: refill-api.toolforge.org

@@ -7,7 +7,7 @@ const rootDirs = {
 	src: [ 'src/**' ],
 	srcJs: [ 'src/**/*.js' ],
 	srcVue: [ 'src/**/*.vue' ],
-	scripts: [ 'scripts/**' ]
+	scripts: [ 'scripts/**', 'tests/jest/**' ]
 };
 
 const universalRules = {

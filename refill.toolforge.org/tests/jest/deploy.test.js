@@ -12,7 +12,7 @@ jest.mock( 'node:child_process', () => ( {
 } ) );
 
 const { spawn, spawnSync } = require( 'node:child_process' );
-const Deploy = require( './deploy.js' );
+const Deploy = require( '../../scripts/deploy.js' );
 
 function temporaryDirectory( name ) {
 	return fs.mkdtempSync( path.join( os.tmpdir(), name ) );
@@ -29,9 +29,9 @@ describe( 'Deploy', () => {
 		const deploy = new Deploy();
 		process.argv = originalArgv;
 
-		expect( deploy.frontendDir ).toBe( path.resolve( __dirname, '..' ) );
+		expect( deploy.frontendDir ).toBe( path.resolve( __dirname, '../..' ) );
 		expect( deploy.distDir ).toBe( path.join( deploy.frontendDir, 'dist' ) );
-		expect( deploy.credentialsPath ).toBe( path.join( __dirname, 'credentials.txt' ) );
+		expect( deploy.credentialsPath ).toBe( path.join( deploy.frontendDir, 'scripts', 'credentials.txt' ) );
 	} );
 
 	test( 'loads and validates credentials', () => {
