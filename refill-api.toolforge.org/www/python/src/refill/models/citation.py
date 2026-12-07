@@ -76,12 +76,11 @@ class Citation:
         self.__assertValidField(field)
 
         if field == "pages":
-            if "pagefrom" in self and "pageto" in self and self.pagefrom != self.pageto:
-                self._data["pages"] = "{}-{}".format(self.pagefrom, self.pageto)
-            elif "pagefrom" in self:
-                self._data["pages"] = self.pagefrom
-            elif "pageto" in self:
-                self._data["pages"] = self.pageto
+            start, end = self._data["pagefrom"], self._data["pageto"]
+            if start and end and start != end:
+                return f"{start}-{end}"
+            if start or end:
+                return str(start or end)
 
         return self._data[field]
 
