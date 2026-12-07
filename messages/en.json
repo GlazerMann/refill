@@ -31,6 +31,7 @@
 	"report-manual-template-taskid": "Task ID",
 	"report-manual-template-taskname": "Task Name",
 	"result": "Result",
+	"result-no-difference": "(No difference)",
 	"result-partial": "The result below is not final and may change while processing continues.",
 	"result-wikicode": "New wikicode:",
 	"sandbox-page": "Wikipedia:Sandbox",

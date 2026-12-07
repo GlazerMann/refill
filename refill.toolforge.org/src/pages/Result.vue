@@ -277,6 +277,7 @@ export default {
 					}
 
 					const wdiff = new WikEdDiff();
+					wdiff.config.msg[ 'wiked-diff-empty' ] = this.msg( 'result-no-difference' );
 					this.diff = wdiff.diff( this.origWikicode, this.markedWikicode );
 
 					// Construct fake edit form
