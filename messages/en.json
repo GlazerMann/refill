@@ -6,6 +6,7 @@
 	"fixwikipage-page": "Page name",
 	"fixwikipage-code": "Code",
 	"fixwikipage-fam": "Family",
+	"submit-error": "Could not submit the page. Check the API endpoint and try again.",
 	"fixwikicode": "Fix supplied wikicode",
 	"fixwikicode-wikicode": "Raw wikicode",
 	"fixwikicode-submit": "Submit",

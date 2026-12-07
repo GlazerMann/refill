@@ -138,7 +138,9 @@ export default {
 				const response = await Utils.submitTask( action, payload );
 				this.$router.push( '/result/' + action + '/' + response.data.taskId );
 			} catch ( e ) {
-				this.error = e.response.data.message;
+				const message = e && e.response && e.response.data && e.response.data.message;
+				this.error = typeof message === 'string' && message.trim() ?
+					message : this.msg( 'submit-error' );
 				this.showError = true;
 			}
 		}

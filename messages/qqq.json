@@ -10,6 +10,7 @@
 	"tagline": "A brief explanation of the tool's purpose. This is displayed below its name on the main page of the tool. Please keep it concise.",
 	"fixwikipage-code": "{{Identical|Code}}",
 	"fixwikipage-fam": "{{Identical|Family}}",
+	"submit-error": "Shown when submitting a page fails and the API does not provide an error message.",
 	"result": "{{Identical|Result}}",
 	"result-partial": "Shown while a partial result is displayed and the task is still processing.",
 	"preferences": "Used in the header of the user preferences dialog",
