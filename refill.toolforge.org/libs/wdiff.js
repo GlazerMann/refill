@@ -2882,37 +2882,32 @@ var WikEdDiff = function () {
 				while ( i !== null && this.newText.tokens[i].link === null ) {
 					text += this.newText.tokens[i].token;
 					i = this.newText.tokens[i].next;
+				}
 
-					var match = this.config.regExp.refillChange.exec(text);
-					if ( match ) {
-						if ( match.index !== 0 ) {
-							var start = text.substring(0, match.index);
-							pushBlock({
-								count: ++count,
-								chars: start.length,
-								text: start,
-							});
-						}
-						var mid = text.substring(match.index, match.index + match[0].length);
+				var markerRegExp = this.config.regExp.refillChange;
+				markerRegExp.lastIndex = 0;
+				var textStart = 0;
+				var match;
+				while ( ( match = markerRegExp.exec( text ) ) !== null ) {
+					if ( match.index > textStart ) {
+						var start = text.substring( textStart, match.index );
 						pushBlock({
 							count: ++count,
-							chars: mid.length,
-							text: mid,
-							type: 'r',
-							markerType: match[1],
-							id: match[2],
+							chars: start.length,
+							text: start
 						});
-						if ( match.index + match[0].length < text.length ) {
-							var end = text.substring(match.index, match[0].length);
-							pushBlock({
-								count: ++count,
-								chars: end.length,
-								text: end,
-							});
-						}
-						text = '';
 					}
+					pushBlock({
+						count: ++count,
+						chars: match[0].length,
+						text: match[0],
+						type: 'r',
+						markerType: match[1],
+						id: match[2]
+					});
+					textStart = markerRegExp.lastIndex;
 				}
+				text = text.substring( textStart );
 				pushBlock({
 					count: ++count,
 					chars: text.length,
