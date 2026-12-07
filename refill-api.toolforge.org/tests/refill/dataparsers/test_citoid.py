@@ -131,3 +131,26 @@ class TestCitoid(unittest.TestCase):
                 citation = parsed_citation("https://example.org/article")
                 self.assertIs(Citoid().apply(citation), citation)
                 self.assertFalse(citation.title)
+
+    @patch("refill.dataparsers.citoid.session.get")
+    def test_rejects_bad_provider_title_without_losing_other_fields(self, get):
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = [
+            {"itemType": "webpage", "title": "  Log In  ", "publisher": "Press"}
+        ]
+        citation = parsed_citation("https://example.org/article")
+        Citoid().apply(citation)
+        self.assertFalse(citation.title)
+        self.assertEqual(citation.publisher, "Press")
+
+    @patch("refill.dataparsers.citoid.session.get")
+    def test_preserves_an_editor_title_that_matches_the_provider_blocklist(self, get):
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = [
+            {"itemType": "webpage", "title": "Alternative title"}
+        ]
+        citation = parsed_citation("https://example.org/article")
+        citation.title = "Log In"
+        citation.freezeOriginal()
+        Citoid().apply(citation)
+        self.assertEqual(citation.title, "Log In")
