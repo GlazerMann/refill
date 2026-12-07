@@ -149,6 +149,32 @@ describe( 'Deploy', () => {
 		existsSpy.mockRestore();
 	} );
 
+	test( 'passphrase setup provides an SSH helper that reads the environment', async () => {
+		const deploy = new Deploy();
+		const passphrase = 'test \'$ & % "!\\';
+		deploy.promptHidden = jest.fn().mockResolvedValue( passphrase );
+		await deploy.setupPassphrase();
+		try {
+			expect( deploy.promptHidden ).toHaveBeenCalledTimes( 1 );
+			expect( deploy.sshEnv.SSH_ASKPASS ).toBe( deploy.askpass.file );
+			expect( deploy.sshEnv.SSH_ASKPASS_REQUIRE ).toBe( 'force' );
+			expect( fs.readFileSync( deploy.askpass.file, 'utf8' ) ).not.toContain( passphrase );
+			for ( const value of [ passphrase, '' ] ) {
+				const result = jest.requireActual( 'node:child_process' ).spawnSync( `"${ deploy.askpass.file }"`, {
+					shell: true,
+					env: { ...deploy.sshEnv, REFILL_SSH_PASSPHRASE: value },
+					encoding: 'utf8'
+				} );
+				expect( result.error || result.stderr ).toBeFalsy();
+				expect( result.status ).toBe( 0 );
+				expect( result.stdout ).toBe( value + '\n' );
+			}
+		} finally {
+			deploy.askpass.cleanup();
+		}
+		expect( fs.existsSync( deploy.askpass.file ) ).toBe( false );
+	} );
+
 	test( 'tar methods pass the expected directories to tar', () => {
 		const stdout = new EventEmitter();
 		const fakeTar = new EventEmitter();
