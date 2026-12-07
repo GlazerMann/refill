@@ -6,7 +6,7 @@ This inventory covers every file under `www/python/src/`, including the nested `
 
 | File | Purpose |
 | --- | --- |
-| `app.py` | Creates the Flask REST API, defines the page-fixing and task-status routes, and serves the sandbox page. |
+| `app.py` | Creates the Flask REST API and defines the page-fixing and task-status routes. |
 | `celeryconfig.py` | Provides shared Celery settings and the default configuration when no module is selected. |
 | `celeryconfig_toolforge.py` | Configures Celery for the selected Toolforge tool's password-protected Redis service and queue. |
 | `Pipfile` | Declares the Python package dependencies and the Pipenv Python version requirement. |

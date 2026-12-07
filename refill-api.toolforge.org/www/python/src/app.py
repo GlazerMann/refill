@@ -294,14 +294,3 @@ class StatusStream(Resource):
             )
 
         abort(404)
-
-
-# TODO: dead code. remove?
-@api.route("/sandbox", doc=False)
-class Sandbox(Resource):
-    def get(self):
-        """A sandbox page with jQuery and Oboe.js"""
-        return Response(
-            "<!doctype html><script src='https://cdnjs.cloudflare.com/ajax/libs/oboe.js/2.1.3/oboe-browser.min.js'></script><script src='https://code.jquery.com/jquery-3.2.1.min.js'></script><h1>Sandbox</h1>",
-            content_type="text/html",
-        )

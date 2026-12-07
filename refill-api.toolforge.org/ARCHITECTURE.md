@@ -21,9 +21,7 @@ mapping, so those returned URLs do not pass the endpoint's task-name check.
 
 Flask-RESTX also serves its Swagger UI at `/`, its API specification at
 `/swagger.json`, and the UI's assets below `/swaggerui/`. These are generated
-documentation routes, not application REST operations. `GET /sandbox` is an
-additional, non-API route that serves a small HTML page for testing the
-streaming response.
+documentation routes, not application REST operations.
 
 #### File structure
 

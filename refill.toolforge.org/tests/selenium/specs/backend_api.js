@@ -94,15 +94,6 @@ function createBackendApiSuite( backendUrl ) {
 				await expect( response.status ).toBe( HTTP_STATUS_OK );
 				await expect( response.contentType ).toContain( 'text/css' );
 			} );
-
-			it( 'loads the sandbox page', async () => {
-				await browser.url( backendUrl + '/sandbox' );
-
-				const heading = await $( 'h1' );
-				await expect( heading ).toHaveText( 'Sandbox' );
-				const response = await requestApi( '/sandbox' );
-				await expect( response.status ).toBe( HTTP_STATUS_OK );
-			} );
 		} );
 
 		describe( 'API routes (python, flask, no celery)', function () {
