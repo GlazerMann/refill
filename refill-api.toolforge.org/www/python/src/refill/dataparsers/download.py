@@ -6,6 +6,7 @@ from requests.exceptions import SSLError
 
 from ..models import Citation
 from ..utils import session
+from ..utils.encoding import declared_charset
 from ..utils.errors import FetchError
 
 # The session timeout applies to each socket read, so a server that keeps
@@ -72,6 +73,8 @@ class Download:
         response._content_consumed = True
 
         citation.raw["downloaded"] = response
-        citation.raw["soup"] = BeautifulSoup(response.text, "html.parser")
+        citation.raw["soup"] = BeautifulSoup(
+            response.content, "html.parser", from_encoding=declared_charset(response)
+        )
 
         return citation
