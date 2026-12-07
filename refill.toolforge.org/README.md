@@ -27,7 +27,7 @@ Then visit http://localhost:8088/
 
 You will need to cancel (Ctrl-C) and then re-run `npm start` when modifying certain files (such as config.development.js).
 
-By default this frontend uses the Toolforge backend. For a local frontend and backend together, see the [Docker instructions](../README.md#docker).
+By default this frontend uses the backend at https://novem-test.toolforge.org. Set the `REFILL_API_URL` environment variable before starting the server to use a different backend. For a local frontend and backend together, see the [Docker instructions](../README.md#docker).
 
 ### How to deploy
 

@@ -10,4 +10,4 @@ COPY messages /app/messages
 
 ENV REFILL_API_URL=http://localhost:5000
 EXPOSE 8087
-CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+CMD ["npm", "start", "--", "--host", "0.0.0.0", "--port", "8087"]
