@@ -56,3 +56,52 @@ class TestMergeRef(ContextTestCase):
         )
         result = self.apply(MergeRef(self.context), inputWikitext)
         self.assertEqual(result, expectedWikitext)
+
+    def test_group_identity_and_unresolved_reuses_are_preserved(self):
+        text = '<ref group="notes">Same</ref><ref>Same</ref><ref name="unresolved"/>'
+        self.assertEqual(self.apply(MergeRef(self.context), text), text)
+
+    def test_retargets_alias_only_in_its_group_and_breaks_name_ties(self):
+        text = (
+            '<ref group="n" name="bb">Same</ref><ref group="n" name="aa">Same</ref>'
+            '<ref group="n" name="bb"/><ref name="bb">Other</ref><ref name="bb"/>'
+        )
+        expected = (
+            '<ref group="n" name="aa">Same</ref><ref group="n" name="aa"/>'
+            '<ref group="n" name="aa"/><ref name="bb">Other</ref><ref name="bb"/>'
+        )
+        self.assertEqual(self.apply(MergeRef(self.context), text), expected)
+
+    def test_template_reuse_preserves_its_definition_only_in_its_group(self):
+        text = (
+            '<ref group="n" name="bb">Same</ref><ref group="n" name="aa">Same</ref>'
+            "{{r|g=n|n1=bb}}"
+            '<ref name="bb">Same</ref><ref name="aa">Same</ref>'
+        )
+        expected = (
+            '<ref group="n" name="bb">Same</ref><ref group="n" name="aa">Same</ref>'
+            "{{r|g=n|n1=bb}}"
+            '<ref name="aa">Same</ref><ref name="aa"/>'
+        )
+        self.assertEqual(self.apply(MergeRef(self.context), text), expected)
+
+    def test_template_reuse_reserves_a_generated_name_without_a_definition(self):
+        text = "{{r|auto}}<ref>Same</ref><ref>Same</ref>"
+        expected = '{{r|auto}}<ref name="auto1">Same</ref><ref name="auto1"/>'
+        self.assertEqual(self.apply(MergeRef(self.context), text), expected)
+
+    def test_merge_retains_review_markers_from_collapsed_references(self):
+        context = self.context
+        context.wikicode = mwparserfromhell.parse(
+            "<ref>RFLc0LFRSame</ref><ref>RFLc1LFRSame</ref>"
+        )
+        transform = MergeRef(context)
+        context.currentTransform = transform
+        context.transforms = [transform]
+        transform.apply(context.wikicode)
+        result = context.getResult()
+        self.assertIn("RFLc0LFR", result["markedWikicode"])
+        self.assertIn("RFLc1LFR", result["markedWikicode"])
+        self.assertEqual(
+            result["wikicode"], '<ref name="auto">Same</ref><ref name="auto"/>'
+        )
