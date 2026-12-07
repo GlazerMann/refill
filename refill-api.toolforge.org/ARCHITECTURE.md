@@ -16,8 +16,7 @@ are:
 
 `taskName` is a task key understood by `refill.tasks.TASK_MAPPING`; `taskId`
 is the ID returned when submitting a job. The generated `statusUrl` and
-`statusStreamUrl` currently use `fixWikicode`, which is not a key in that
-mapping, so those returned URLs do not pass the endpoint's task-name check.
+`statusStreamUrl` use the returned task name and ID.
 
 `GET /status/<taskName>/<taskId>` returns a single snapshot of the task's
 current state and info; clients must poll it repeatedly to watch progress.

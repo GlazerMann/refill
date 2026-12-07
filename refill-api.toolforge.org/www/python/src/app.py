@@ -196,13 +196,13 @@ class FixWikipage(Resource):
             wikicode=api.payload["wikicode"],
             preferences=api.payload["preferences"],
         )
-        # TODO: possible bug. statusUrl and statusStreamUrl use taskName="fixWikicode", which isn't in TASK_MAPPING, so following them returns 400. investigate and fix?
+        task_name = "fixWikipage"
         response = {
-            "taskName": "fixWikipage",
+            "taskName": task_name,
             "taskId": result.id,
-            "statusUrl": url_for("status", taskName="fixWikicode", taskId=result.id),
+            "statusUrl": url_for("status", taskName=task_name, taskId=result.id),
             "statusStreamUrl": url_for(
-                "status_stream", taskName="fixWikicode", taskId=result.id
+                "status_stream", taskName=task_name, taskId=result.id
             ),
         }, 202
 

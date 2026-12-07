@@ -18,11 +18,28 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json["taskId"], "task-123")
         self.assertEqual(response.json["taskName"], "fixWikipage")
-        # TODO: Expected a valid fixWikipage status URL, but it uses fixWikicode; investigate and fix?
-        self.assertTrue(
-            response.json["statusUrl"].endswith("/status/fixWikicode/task-123")
+        self.assertEqual(response.json["statusUrl"], "/status/fixWikipage/task-123")
+        self.assertEqual(
+            response.json["statusStreamUrl"], "/statusStream/fixWikipage/task-123"
         )
-        self.assertEqual(self.client.get(response.json["statusUrl"]).status_code, 400)
+        task = Mock()
+        task.AsyncResult.return_value = SimpleNamespace(
+            state="SUCCESS", info={"result": "done"}
+        )
+        with patch.dict(backend.TASK_MAPPING, {"fixWikipage": task}):
+            status = self.client.get(response.json["statusUrl"])
+            stream = self.client.get(response.json["statusStreamUrl"])
+            self.assertEqual(status.status_code, 200)
+            self.assertEqual(
+                status.json, {"state": "SUCCESS", "info": {"result": "done"}}
+            )
+            self.assertEqual(stream.status_code, 200)
+            self.assertEqual(
+                stream.json,
+                [{"state": "SUCCESS", "info": {"result": "done"}}, {"flag": "END"}],
+            )
+        self.assertEqual(task.AsyncResult.call_count, 2)
+        task.AsyncResult.assert_called_with("task-123")
         delay.assert_called_once_with(
             page="Example",
             fam="wikipedia",
