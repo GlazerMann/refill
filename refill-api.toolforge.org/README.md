@@ -78,7 +78,7 @@ cd refill-api.toolforge.org
 node scripts/deploy.js
 ```
 
-The script prompts for the SSH key passphrase before building or archiving, so no further input is needed during deployment. By default, it reuses `www/python/venv` without Docker; the environment must already be complete and built for the selected tool name and Python version. The script checks for the Python and Celery executables and rejects an environment older than `requirements.txt`, but does not otherwise verify its dependencies. Use `node scripts/deploy.js --pip-install` to rebuild it after changing the tool name, Python version or dependencies. `--dry-run` does not prompt, run Docker, or make remote changes.
+The script prompts for the SSH key passphrase before building or archiving, so no further input is needed during deployment. By default, it reuses `www/python/venv` without Docker; the environment must already be complete and built for the selected tool name and Python version. The script checks for the Python and Celery executables and rejects an environment older than `requirements.txt`, but does not otherwise verify its dependencies. Use `node scripts/deploy.js --pip-install` to rebuild it after changing the tool name, Python version or dependencies.
 
 The deployment script verifies the tool account, its home directory and the
 current Kubernetes namespace before making changes. It lists deployments and

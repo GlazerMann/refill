@@ -6,7 +6,7 @@
  *   3. Stop the ReFill webservice and jobs before replacing their files
  *   4. Upload the files, recreate Redis and the worker, and start the webservice
  *
- * Usage: node scripts/deploy.js [--dry-run] [--pip-install]
+ * Usage: node scripts/deploy.js [--pip-install]
  *
  * Requires Node 18+, Git, the OpenSSH client (ssh), and tar on your PATH. Docker Compose is required for --pip-install.
  * Credentials are read from scripts/credentials.txt (copy scripts/credentials.example.txt).
@@ -24,7 +24,6 @@ const { spawn, spawnSync } = require( 'child_process' );
 class Deploy {
 	constructor() {
 		this.args = new Set( process.argv.slice( 2 ) );
-		this.dryRun = this.args.has( '--dry-run' );
 		this.pipInstall = this.args.has( '--pip-install' );
 		this.apiDir = path.resolve( __dirname, '..' );
 		this.credentialsPath = path.join( __dirname, 'credentials.txt' );
@@ -36,22 +35,21 @@ class Deploy {
 	}
 
 	async execute() {
+		for ( const arg of this.args ) {
+			if ( arg !== '--pip-install' ) {
+				this.fail( `Unknown option: ${ arg }` );
+			}
+		}
 		const creds = this.loadCredentials();
 		const archiveDir = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-' ) );
 		try {
 			const archivePath = path.join( archiveDir, 'deploy.tar' );
-			if ( !this.dryRun ) {
-				await this.setupPassphrase();
-				console.log( 'SSH passphrase captured. Preparing the Toolforge connection.' );
-				this.secureKeyIfNeeded( creds );
-				this.preparePythonDependencies( creds, this.pipInstall );
-			}
+			await this.setupPassphrase();
+			console.log( 'SSH passphrase captured. Preparing the Toolforge connection.' );
+			this.secureKeyIfNeeded( creds );
+			this.preparePythonDependencies( creds, this.pipInstall );
 			this.createArchive( this.apiDir, archivePath );
 			console.warn( 'Warning: the upload includes ignored files other than scripts/credentials.txt. Toolforge files may be publicly readable.' );
-			if ( this.dryRun ) {
-				console.log( `Dry run: would ${ this.pipInstall ? 'build the Python environment with Docker' : 'reuse the local Python environment' }, rebuild ReFill infrastructure, and replace files for "${ creds.TOOLFORGE_TOOL_NAME }" using ${ creds.TOOLFORGE_WEBSERVICE_TYPE }.` );
-				return;
-			}
 			console.log( 'Connecting to Toolforge; the archive will be streamed after the remote checks.' );
 			const command = this.toolforgeDeploymentCommand( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE );
 			await this.remote( creds, command, fs.createReadStream( archivePath ), fs.statSync( archivePath ).size );

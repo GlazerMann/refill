@@ -22,34 +22,12 @@ function write( root, name, content ) {
 	fs.writeFileSync( file, content );
 }
 
-test( 'dry runs describe the selected dependency behavior without building', async ( t ) => {
-	const log = t.mock.method( console, 'log', () => {} );
-	for ( const [ args, expected ] of [
-		[ [ '--dry-run' ], 'reuse the local Python environment' ],
-		[ [ '--dry-run', '--pip-install' ], 'build the Python environment with Docker' ]
-	] ) {
-		const previousArgv = process.argv;
-		let instance;
-		try {
-			process.argv = [ process.execPath, 'deploy.js', ...args ];
-			instance = new Deploy();
-		} finally {
-			process.argv = previousArgv;
-		}
-		let archivePath;
-		instance.loadCredentials = () => ( { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' } );
-		instance.setupPassphrase = () => { throw new Error( 'Unexpected passphrase prompt' ); };
-		instance.preparePythonDependencies = () => { throw new Error( 'Unexpected dependency preparation' ); };
-		instance.remote = () => { throw new Error( 'Unexpected connection' ); };
-		instance.createArchive = ( directory, file ) => {
-			assert.equal( directory, instance.apiDir );
-			archivePath = file;
-		};
-
-		await instance.execute();
-
-		assert.match( log.mock.calls.at( -1 ).arguments[ 0 ], new RegExp( expected ) );
-		assert.equal( fs.existsSync( path.dirname( archivePath ) ), false );
+test( 'rejects removed and unknown options before deployment', () => {
+	for ( const args of [ [ '--dry-run' ], [ '--pip-install', '--dry-run' ], [ '--unknown' ] ] ) {
+		const result = spawnSync( process.execPath, [ path.join( __dirname, 'deploy.js' ), ...args ], { encoding: 'utf8' } );
+		assert.equal( result.status, 1 );
+		assert.match( result.stderr, /Error: Unknown option: --(dry-run|unknown)/ );
+		assert.equal( result.stdout, '' );
 	}
 } );
 
@@ -78,7 +56,6 @@ test( 'execute selects dependency preparation from --pip-install', async () => {
 
 test( 'execute uploads the archive without requiring or running Selenium', async ( t ) => {
 	const instance = new Deploy();
-	instance.dryRun = false;
 	instance.seleniumRunner = path.join( __filename, 'missing' );
 	const previousExitCode = process.exitCode;
 	t.after( () => { process.exitCode = previousExitCode; } );
@@ -109,7 +86,6 @@ test( 'execute uploads the archive without requiring or running Selenium', async
 
 test( 'execute cleans up after a remote failure', async () => {
 	const instance = new Deploy();
-	instance.dryRun = false;
 	instance.pipInstall = true;
 	const calls = [];
 	const creds = { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
