@@ -1,6 +1,7 @@
 # TODO: dead code. remove unused imports (re, urlparse, Citation)?
 import re  # noqa: F401
 import time
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from concurrent.futures import as_completed
 from datetime import date
 from urllib.parse import urlparse  # noqa: F401
@@ -11,6 +12,9 @@ from ..models import Citation  # noqa: F401
 from ..utils import NoTitleError, Parser
 from .transform import Transform
 
+# Upper bound for fetching every reference of a page
+FILL_TIMEOUT_SECONDS = 180
+
 
 class FillRef(Transform):
     def __init__(self, ctx=None):
@@ -20,7 +24,7 @@ class FillRef(Transform):
     def apply(self, wikicode):
         tags = wikicode.filter_tags()
 
-        futures = set()
+        futures = {}
 
         refCount = 0
         completeCount = 0
@@ -42,47 +46,32 @@ class FillRef(Transform):
 
             refCount += 1
 
-            futures.add(self._ctx.executor.submit(self._fulfill, citation, tag))
+            futures[self._ctx.executor.submit(self._fulfill, citation, tag)] = tag
 
-        for future in as_completed(futures):
-            try:
-                result = future.result()
-                if result["successful"]:
-                    completeCount += 1
-                    changeId = self._ctx.reportChange(result["change"])
-
-                    changeMarker = "RFLc%dLFR" % changeId
-                    result["tag"].contents = changeMarker + str(result["tag"].contents)
-                else:
-                    errored = True
-                    # TODO: possible bug. str(__traceback__) gives "None" or "<traceback object at ...>" rather than a real traceback. investigate and fix?
-                    errorId = self._ctx.reportError(
-                        {
-                            "type": type(result["error"]).__name__,
-                            "traceback": str(result["error"].__traceback__),
-                        }
-                    )
-
-                    errorMarker = "RFLe%dLFR" % errorId
-                    result["tag"].contents = errorMarker + str(result["tag"].contents)
-            except Exception as e:
-                # TODO: possible bug. this error has no "traceback" field and no error marker is added to the tag, so the frontend can't show a red icon for it. investigate and fix?
+        deadline = time.monotonic() + FILL_TIMEOUT_SECONDS
+        try:
+            for future in as_completed(
+                futures, timeout=max(0, deadline - time.monotonic())
+            ):
+                completeCount, errored = self._collect(future, completeCount, errored)
+                processedCount += 1
+                self._reportFetchProgress(processedCount, refCount, completeCount)
+        except FuturesTimeoutError:
+            # One hung fetch must not stall the whole job; give up on the rest.
+            for future, tag in futures.items():
+                if future.done():
+                    continue
+                future.cancel()
                 errored = True
                 errorId = self._ctx.reportError(
                     {
-                        "type": "unknown",
-                        "message": str(e),
+                        "type": "TimeoutError",
+                        "message": "Timed out after %d seconds" % FILL_TIMEOUT_SECONDS,
                     }
                 )
-
-            processedCount += 1
-            self._ctx.reportProgress(
-                "FETCHING",
-                processedCount / refCount,
-                {
-                    "count": completeCount,
-                },
-            )
+                tag.contents = "RFLe%dLFR" % errorId + str(tag.contents)
+                processedCount += 1
+            self._reportFetchProgress(processedCount, refCount, completeCount)
 
         if not errored:
             linkrot_templates = [
@@ -106,6 +95,48 @@ class FillRef(Transform):
                     wikicode.remove(template)
 
         return wikicode
+
+    def _reportFetchProgress(self, processedCount, refCount, completeCount):
+        self._ctx.reportProgress(
+            "FETCHING",
+            processedCount / refCount,
+            {
+                "count": completeCount,
+            },
+        )
+
+    def _collect(self, future, completeCount, errored):
+        """Record the outcome of one finished reference"""
+        try:
+            result = future.result()
+            if result["successful"]:
+                completeCount += 1
+                changeId = self._ctx.reportChange(result["change"])
+
+                changeMarker = "RFLc%dLFR" % changeId
+                result["tag"].contents = changeMarker + str(result["tag"].contents)
+            else:
+                errored = True
+                # TODO: possible bug. str(__traceback__) gives "None" or "<traceback object at ...>" rather than a real traceback. investigate and fix?
+                errorId = self._ctx.reportError(
+                    {
+                        "type": type(result["error"]).__name__,
+                        "traceback": str(result["error"].__traceback__),
+                    }
+                )
+
+                errorMarker = "RFLe%dLFR" % errorId
+                result["tag"].contents = errorMarker + str(result["tag"].contents)
+        except Exception as e:
+            # TODO: possible bug. this error has no "traceback" field and no error marker is added to the tag, so the frontend can't show a red icon for it. investigate and fix?
+            errored = True
+            errorId = self._ctx.reportError(
+                {
+                    "type": "unknown",
+                    "message": str(e),
+                }
+            )
+        return completeCount, errored
 
     def _fulfill(self, citation, tag):
         url = citation.url

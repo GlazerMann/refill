@@ -1,3 +1,5 @@
+import threading
+import time
 from datetime import date
 from unittest.mock import Mock, patch
 
@@ -77,6 +79,36 @@ class TestFillRef(ContextTestCase):
         self.assertEqual([call[1] for call in fetching], [0.5, 1])
         self.assertEqual(fetching[-1][2]["count"], 1)
         self.assertEqual(len(self.context.errors), 1)
+
+    def test_hung_reference_times_out_instead_of_stalling_the_job(self):
+        inputWikitext = (
+            "<ref>https://example.org/fast</ref><ref>https://example.org/hung</ref>"
+        )
+        release = threading.Event()
+        self.addCleanup(release.set)
+        parser = Mock()
+
+        def add_title_or_hang(citation):
+            if citation.url.endswith("/hung"):
+                release.wait(30)
+            else:
+                citation.title = "Fast"
+
+        parser.apply.side_effect = add_title_or_hang
+        started = time.monotonic()
+        with patch("refill.transforms.fillref.DefaultChain", [parser]), patch(
+            "refill.transforms.fillref.FILL_TIMEOUT_SECONDS", 0.5
+        ):
+            result = self.apply(FillRef(self.context), inputWikitext)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(len(self.context.changes), 1)
+        self.assertEqual(len(self.context.errors), 1)
+        self.assertEqual(self.context.errors[0]["type"], "TimeoutError")
+        self.assertIn("RFLe0LFR", result)
+        self.assertEqual(
+            self.context.transformMetadata["FillRef"]["percentage"],
+            1,
+        )
 
     def test_retrieved_citations_are_not_changed(self):
         transform = FillRef(self.context)
