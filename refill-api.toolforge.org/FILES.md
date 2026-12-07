@@ -7,10 +7,8 @@ This inventory covers every file under `www/python/src/`, including the nested `
 | File | Purpose |
 | --- | --- |
 | `app.py` | Creates the Flask REST API, defines the page-fixing and task-status routes, and serves the sandbox page. |
-| `celeryconfig.docker.py` | Configures Celery to use the local Redis broker and result backend for Docker development. |
-| `celeryconfig.example.py` | Provides an example Celery configuration using local Redis. |
-| `celeryconfig.py` | Configures the production Celery broker, result backend, queue, concurrency limits, and task rate limit. |
-| `celeryconfig_novem.py` | Configures Celery for novem-test's password-protected Redis service and isolated queue. |
+| `celeryconfig.py` | Provides shared Celery settings and the default configuration when no module is selected. |
+| `celeryconfig_toolforge.py` | Configures Celery for the selected Toolforge tool's password-protected Redis service and queue. |
 | `Pipfile` | Declares the Python package dependencies and the Pipenv Python version requirement. |
 | `Pipfile.lock` | Records the Pipenv-resolved dependency versions and hashes. |
 | `requirements.txt` | Lists the pinned dependencies used to build the deployed Python 3.13 environment. |

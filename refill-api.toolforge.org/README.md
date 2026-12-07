@@ -115,13 +115,13 @@ toolforge envvars create REDIS_PASSWORD
 toolforge jobs run --image tool-containers/redis:latest --command server --continuous --emails none --port 6379 redis
 ```
 
-Choose a strong password when prompted and do not share it. After deploying
-the application, select the test Celery configuration and start its worker:
+Choose a strong password when prompted and do not share it. After deploying the application, select the Toolforge Celery configuration for the test tool and start its worker:
 
 ```bash
-toolforge envvars create CELERY_CONFIG_MODULE celeryconfig_novem
+toolforge envvars create CELERY_CONFIG_MODULE celeryconfig_toolforge
+toolforge envvars create REFILL_TOOL_NAME novem-test
 webservice python3.13 restart
-toolforge jobs run --image python3.13 --command '/data/project/novem-test/www/python/venv/bin/python -m celery --workdir /data/project/novem-test/www/python/src --config celeryconfig_novem -A refill.tasks worker -Q refill-novem-test --loglevel=INFO' --continuous --emails none refill-worker
+toolforge jobs run --image python3.13 --command '/data/project/novem-test/www/python/venv/bin/python -m celery --workdir /data/project/novem-test/www/python/src --config celeryconfig_toolforge -A refill.tasks worker -Q refill-novem-test --loglevel=INFO' --continuous --emails none refill-worker
 ```
 
 For a manual file deployment without the automated rebuild, restart the

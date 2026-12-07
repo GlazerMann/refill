@@ -1,3 +1,5 @@
+# Shared task settings imported by celeryconfig_toolforge.py
+
 # List of modules to import when the Celery worker starts.
 imports = ("refill.tasks",)
 
