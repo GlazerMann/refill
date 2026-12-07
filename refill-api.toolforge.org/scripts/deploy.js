@@ -39,12 +39,6 @@ class Deploy {
 	}
 
 	async execute() {
-		// ssh runs this script as its SSH_ASKPASS helper (see makeAskpass) to get the key passphrase.
-		if ( this.args.has( '--askpass' ) ) {
-			process.stdout.write( ( process.env.REFILL_SSH_PASSPHRASE || '' ) + '\n' );
-			process.exit( 0 );
-		}
-
 		const creds = this.loadCredentials();
 		if ( !this.dryRun && !fs.existsSync( this.seleniumRunner ) ) {
 			this.fail( 'Frontend Selenium dependencies are missing. Run npm ci in /refill.toolforge.org/ folder before deploying.' );
@@ -167,8 +161,8 @@ class Deploy {
 		const isWindows = process.platform === 'win32';
 		const file = path.join( dir, isWindows ? 'askpass.cmd' : 'askpass.sh' );
 		const body = isWindows ?
-			`@"${ process.execPath }" "${ __filename }" --askpass\r\n` :
-			`#!/bin/sh\nexec "${ process.execPath }" "${ __filename }" --askpass\n`;
+			`@"${ process.execPath }" -p "process.env.REFILL_SSH_PASSPHRASE || ''"\r\n` :
+			`#!/bin/sh\nexec "${ process.execPath }" -p 'process.env.REFILL_SSH_PASSPHRASE || ""'\n`;
 		fs.writeFileSync( file, body, { mode: 0o700 } );
 		return { file, cleanup: () => fs.rmSync( dir, { recursive: true, force: true } ) };
 	}

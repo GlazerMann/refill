@@ -135,14 +135,29 @@ test( 'default dependency builder and Docker callback retain their instance', ( 
 	assert.deepEqual( calls, [ [ 'compose', 'build' ], [ 'compose', 'run' ] ] );
 } );
 
-test( 'askpass returns the passphrase without running deployment', () => {
-	const result = spawnSync( process.execPath, [ path.join( __dirname, 'deploy.js' ), '--askpass' ], {
-		env: { ...process.env, REFILL_SSH_PASSPHRASE: 'test-passphrase' },
-		encoding: 'utf8'
-	} );
-	assert.equal( result.status, 0 );
-	assert.equal( result.stdout, 'test-passphrase\n' );
-	assert.equal( result.stderr, '' );
+test( 'passphrase setup provides an SSH helper that reads the environment', async () => {
+	const instance = new Deploy();
+	const passphrase = `test '$ & % "!` + '\\';
+	instance.promptHidden = async () => passphrase;
+	await instance.setupPassphrase();
+	try {
+		assert.equal( instance.sshEnv.SSH_ASKPASS, instance.askpass.file );
+		assert.equal( instance.sshEnv.SSH_ASKPASS_REQUIRE, 'force' );
+		assert.equal( fs.readFileSync( instance.askpass.file, 'utf8' ).includes( passphrase ), false );
+		for ( const value of [ passphrase, '' ] ) {
+			const result = spawnSync( `"${ instance.askpass.file }"`, {
+				shell: true,
+				env: { ...instance.sshEnv, REFILL_SSH_PASSPHRASE: value },
+				encoding: 'utf8'
+			} );
+			assert.equal( result.status, 0, String( result.error || result.stderr ) );
+			assert.equal( result.stdout, value + '\n' );
+			assert.equal( result.stderr, '' );
+		}
+	} finally {
+		instance.askpass.cleanup();
+	}
+	assert.equal( fs.existsSync( instance.askpass.file ), false );
 } );
 
 test( 'runs the backend Selenium spec and only displays individual results', async () => {
