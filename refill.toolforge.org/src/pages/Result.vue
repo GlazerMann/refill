@@ -295,7 +295,6 @@ export default {
 					}
 
 					// Generate edit summary
-					// FIXME: Use `toollink`
 					const fillCount = get( this.task, 'info.transforms.FillRef.metadata.count', 0 );
 					this.summary = this.msg( 'summary', fillCount, 0, 'reFill 2' );
 				} )
