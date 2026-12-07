@@ -39,6 +39,13 @@
 				color="primary"
 				:indeterminate="true" />
 
+			<v-alert
+				v-if="error"
+				type="error"
+				variant="tonal"
+				role="alert">
+				{{ msg( error ) }}
+			</v-alert>
 			<v-card-actions>
 				<v-btn
 					id="save-preferences-btn"
@@ -46,6 +53,7 @@
 					variant="flat"
 					rounded="lg"
 					border
+					:disabled="loading"
 					@click="save">
 					{{ msg( 'preferences-save' ) }}
 				</v-btn>
@@ -71,7 +79,8 @@ export default {
 		return {
 			dialog: false,
 			loading: true,
-			preferences: DefaultPreferences,
+			preferences: structuredClone( DefaultPreferences ),
+			error: null,
 			interfaceLanguage: getLanguage(),
 			languageOptions,
 			languageError: '',
@@ -86,32 +95,46 @@ export default {
 			this.loadPreferences();
 		},
 		async save() {
-			await this.savePreferences();
+			if ( this.loading ) {
+				return;
+			}
+			this.loading = true;
+			this.error = null;
+			this.languageError = '';
+			try {
+				await Store.setItem( 'userpref', toRaw( this.preferences ) );
+			} catch ( error ) {
+				this.error = 'preferences-save-error';
+				this.loading = false;
+				return;
+			}
 			try {
 				setLanguage( this.interfaceLanguage );
+				this.$emit( 'language-saved', this.interfaceLanguage );
+				this.dialog = false;
 			} catch ( error ) {
 				console.error( error );
 				this.languageError = this.msg( 'preferences-interface-language-error' );
-				return;
+			} finally {
+				this.loading = false;
 			}
-			this.$emit( 'language-saved', this.interfaceLanguage );
-			this.dialog = false;
 		},
 		async loadPreferences() {
 			this.loading = true;
+			this.error = null;
 			this.interfaceLanguage = getLanguage();
 			this.languageError = '';
-			const preferences = await Store.getItem( 'userpref' );
 			const defaults = structuredClone( DefaultPreferences );
-			this.preferences = Object.assign( defaults, preferences );
-			this.preferences.dateFormat = Object.assign( {}, DefaultPreferences.dateFormat, this.preferences.dateFormat );
-			this.loading = false;
-		},
-		async savePreferences() {
-			this.loading = true;
-			// IndexedDB can't clone Vue's reactive proxies
-			await Store.setItem( 'userpref', toRaw( this.preferences ) );
-			this.loading = false;
+			try {
+				const preferences = await Store.getItem( 'userpref' );
+				this.preferences = Object.assign( defaults, preferences );
+				this.preferences.dateFormat = Object.assign( {}, DefaultPreferences.dateFormat, this.preferences.dateFormat );
+			} catch ( error ) {
+				this.preferences = defaults;
+				this.error = 'preferences-load-error';
+			} finally {
+				this.loading = false;
+			}
 		}
 	}
 };
