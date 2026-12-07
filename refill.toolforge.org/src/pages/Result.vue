@@ -68,6 +68,7 @@
 			<v-textarea
 				id="result-wikicode"
 				v-model="wikicode"
+				rows="10"
 				variant="outlined"
 			/>
 
@@ -277,6 +278,7 @@ export default {
 					}
 
 					const wdiff = new WikEdDiff();
+					wdiff.config.msg[ 'wiked-diff-empty' ] = this.msg( 'result-no-difference' );
 					this.diff = wdiff.diff( this.origWikicode, this.markedWikicode );
 
 					// Construct fake edit form
@@ -295,7 +297,6 @@ export default {
 					}
 
 					// Generate edit summary
-					// FIXME: Use `toollink`
 					const fillCount = get( this.task, 'info.transforms.FillRef.metadata.count', 0 );
 					this.summary = this.msg( 'summary', fillCount, 0, 'reFill 2' );
 				} )
