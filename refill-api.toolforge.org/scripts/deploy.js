@@ -6,7 +6,7 @@
  *   3. Upload the files and restart the webservice and worker
  *   4. Optionally recreate Redis, the worker, and their settings
  *
- * Usage: node scripts/deploy.js [--pip-install] [--rebuild-redis-and-workers]
+ * Usage: node scripts/deploy.js [--pip-install] [--reupload-venv] [--rebuild-redis-and-workers]
  *
  * Requires Node 18+, Git, the OpenSSH client (ssh), and tar on your PATH. Docker Compose is required for --pip-install.
  * Credentials are read from scripts/credentials.txt (copy scripts/credentials.example.txt).
@@ -25,6 +25,7 @@ class Deploy {
 	constructor() {
 		this.args = new Set( process.argv.slice( 2 ) );
 		this.pipInstall = this.args.has( '--pip-install' );
+		this.reuploadVenv = this.args.has( '--reupload-venv' );
 		this.rebuildRedisAndWorkers = this.args.has( '--rebuild-redis-and-workers' );
 		this.apiDir = path.resolve( __dirname, '..' );
 		this.credentialsPath = path.join( __dirname, 'credentials.txt' );
@@ -37,7 +38,7 @@ class Deploy {
 
 	async execute() {
 		for ( const arg of this.args ) {
-			if ( arg !== '--pip-install' && arg !== '--rebuild-redis-and-workers' ) {
+			if ( arg !== '--pip-install' && arg !== '--reupload-venv' && arg !== '--rebuild-redis-and-workers' ) {
 				this.fail( `Unknown option: ${ arg }` );
 			}
 		}
@@ -48,11 +49,16 @@ class Deploy {
 			await this.setupPassphrase();
 			console.log( 'SSH passphrase captured. Preparing the Toolforge connection.' );
 			this.secureKeyIfNeeded( creds );
-			this.preparePythonDependencies( creds, this.pipInstall );
-			this.createArchive( this.apiDir, archivePath );
+			if ( this.pipInstall || this.reuploadVenv ) {
+				this.preparePythonDependencies( creds, this.pipInstall );
+			}
+			if ( this.pipInstall && !this.reuploadVenv ) {
+				console.log( 'The rebuilt local environment will not be uploaded without --reupload-venv.' );
+			}
+			this.createArchive( this.apiDir, archivePath, this.reuploadVenv );
 			console.warn( 'Warning: the upload includes ignored files other than scripts/credentials.txt. Toolforge files may be publicly readable.' );
 			console.log( 'Connecting to Toolforge; the archive will be streamed after the remote checks.' );
-			const command = this.toolforgeDeploymentCommand( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE, this.rebuildRedisAndWorkers );
+			const command = this.toolforgeDeploymentCommand( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE, this.rebuildRedisAndWorkers, this.reuploadVenv );
 			await this.remote( creds, command, fs.createReadStream( archivePath ), fs.statSync( archivePath ).size );
 			console.log( '\nBack-end deployment complete.' );
 		} finally {
@@ -284,12 +290,12 @@ class Deploy {
 		return new Set( result.stdout.toString( 'utf8' ).split( '\0' ).filter( Boolean ) );
 	}
 
-	archiveEntries( directory, tracked ) {
+	archiveEntries( directory, tracked, reuploadVenv = false ) {
 		const entries = [];
 		const visit = ( relative ) => {
 			for ( const entry of fs.readdirSync( path.join( directory, relative ), { withFileTypes: true } ) ) {
 				const name = relative ? `${ relative }/${ entry.name }` : entry.name;
-				if ( name === 'scripts/credentials.txt' ) {
+				if ( name === 'scripts/credentials.txt' || ( !reuploadVenv && name === 'www/python/venv' ) ) {
 					continue;
 				}
 				const root = name.split( '/' )[ 0 ];
@@ -309,8 +315,8 @@ class Deploy {
 		return entries;
 	}
 
-	createArchive( directory, archivePath ) {
-		const entries = this.archiveEntries( directory, this.trackedFiles( directory ) );
+	createArchive( directory, archivePath, reuploadVenv = false ) {
+		const entries = this.archiveEntries( directory, this.trackedFiles( directory ), reuploadVenv );
 		const input = Buffer.from( entries.map( ( entry ) => `${ entry }\0` ).join( '' ), 'utf8' );
 		const result = spawnSync( 'tar', [ '-C', directory, '-cf', archivePath, '--no-recursion', '--null', '-T', '-' ], {
 			input,
@@ -321,20 +327,26 @@ class Deploy {
 		}
 	}
 
-	deploymentCommand( replaceExisting = true ) {
-		const exclusions = [ ...this.protectedDirectories, ...this.protectedFiles ].map( ( name ) => `! -name "${ name }"` ).join( ' ' );
+	deploymentCommand( replaceExisting = true, reuploadVenv = false ) {
+		const protectedPaths = [ ...this.protectedDirectories, ...this.protectedFiles ].map( ( name ) => `-path "./${ name }"` ).join( ' -o ' );
 		return [
 			'cd ~',
 			'[ "$PWD" != / ]',
 			...( replaceExisting ? [
 				'echo "Removing existing unprotected files..."',
-				`find . -mindepth 1 -maxdepth 1 ${ exclusions } -exec rm -rf -- {} +`
+				`find . -mindepth 1 \\( -path "./www" -o -path "./www/python" \\) -o \\( ${ protectedPaths } -o -path "./www/python/venv" \\) -prune -o -exec rm -rf -- {} + -prune`
+			] : [] ),
+			...( reuploadVenv ? [
+				'echo "Removing the existing virtual environment..."',
+				'rm -rf -- www/python/venv'
 			] : [] ),
 			'echo "Extracting deployment archive..."',
 			'tar -xf -',
 			// Windows tar loses executable permissions; restore them for virtualenv commands after upload.
-			'echo "Restoring virtual environment executable permissions..."',
-			'if [ -d www/python/venv/bin ]; then find www/python/venv/bin -maxdepth 1 -type f ! -name "activate*" -exec chmod a+x -- {} +; fi',
+			...( reuploadVenv ? [
+				'echo "Restoring virtual environment executable permissions..."',
+				'if [ -d www/python/venv/bin ]; then find www/python/venv/bin -maxdepth 1 -type f ! -name "activate*" -exec chmod a+x -- {} +; fi'
+			] : [] ),
 			'echo "Remote file deployment complete."'
 		].join( ' && ' );
 	}
@@ -437,18 +449,22 @@ class Deploy {
 		].join( ' && ' );
 	}
 
-	toolforgeDeploymentCommand( toolName, webserviceType, rebuildRedisAndWorkers = false, projectHome = '/data/project' ) {
+	toolforgeDeploymentCommand( toolName, webserviceType, rebuildRedisAndWorkers = false, reuploadVenv = false, projectHome = '/data/project' ) {
 		return [
 			'set -o pipefail',
 			'IFS= read -r redis_password',
 			`{ [ "$(id -un)" = "tools.${ toolName }" ] || { echo "Wrong Toolforge account; refusing deployment." >&2; exit 1; }; }`,
 			`{ [ "$HOME" = "${ projectHome }/${ toolName }" ] || { echo "Wrong tool home; refusing deployment." >&2; exit 1; }; }`,
+			'{ if [ -L "$HOME/www" ] || [ -L "$HOME/www/python" ]; then echo "Tool home www and www/python must not be symlinks; refusing deployment." >&2; exit 1; fi; }',
+			...( reuploadVenv ? [] : [
+				'{ if [ ! -f "$HOME/www/python/venv/bin/python" ] || [ ! -f "$HOME/www/python/venv/bin/celery" ]; then echo "Remote virtual environment is missing Python or Celery; deploy with --reupload-venv." >&2; exit 1; fi; }'
+			] ),
 			'namespace=$(kubectl config view --minify -o "jsonpath={.contexts[0].context.namespace}")',
 			`{ [ "$namespace" = "tool-${ toolName }" ] || { printf "Wrong Kubernetes namespace: expected tool-${ toolName }, got [%s] on %s; refusing deployment.\\n" "$namespace" "$(hostname)" >&2; exit 1; }; }`,
 			`kube() { kubectl --namespace=tool-${ toolName } "$@"; }`,
 			`( ${ rebuildRedisAndWorkers ? this.removeManagedInfrastructure( toolName, webserviceType ) : this.checkRestartInfrastructure( toolName ) } ) < /dev/null`,
 			'echo "REFILL_DEPLOY_ARCHIVE_READY"',
-			this.deploymentCommand( rebuildRedisAndWorkers ),
+			this.deploymentCommand( rebuildRedisAndWorkers, reuploadVenv ),
 			rebuildRedisAndWorkers ? this.rebuildToolforge( toolName, webserviceType ) : this.restartToolforge( toolName )
 		].join( ' && ' );
 	}

@@ -32,7 +32,12 @@ test( 'rejects removed and unknown options before deployment', () => {
 } );
 
 test( 'execute selects dependency preparation from --pip-install', async () => {
-	for ( const [ args, expected ] of [ [ [], false ], [ [ '--pip-install' ], true ] ] ) {
+	for ( const [ args, expected ] of [
+		[ [], [] ],
+		[ [ '--pip-install' ], [ true ] ],
+		[ [ '--reupload-venv' ], [ false ] ],
+		[ [ '--pip-install', '--reupload-venv' ], [ true ] ]
+	] ) {
 		const previousArgv = process.argv;
 		let instance;
 		try {
@@ -50,15 +55,15 @@ test( 'execute selects dependency preparation from --pip-install', async () => {
 		instance.createArchive = () => { throw new Error( 'stop after dependency preparation' ); };
 
 		await assert.rejects( instance.execute(), /stop after dependency preparation/ );
-		assert.deepEqual( calls, [ [ creds, expected ] ] );
+		assert.deepEqual( calls, expected.map( ( pipInstall ) => [ creds, pipInstall ] ) );
 	}
 } );
 
-test( 'rebuild option is parsed and passed to the remote command', async () => {
+test( 'rebuild and reupload options are passed to archive and remote command', async () => {
 	const previousArgv = process.argv;
 	let instance;
 	try {
-		process.argv = [ process.execPath, 'deploy.js', '--rebuild-redis-and-workers' ];
+		process.argv = [ process.execPath, 'deploy.js', '--rebuild-redis-and-workers', '--reupload-venv' ];
 		instance = new Deploy();
 	} finally {
 		process.argv = previousArgv;
@@ -67,11 +72,15 @@ test( 'rebuild option is parsed and passed to the remote command', async () => {
 	instance.setupPassphrase = async () => {};
 	instance.secureKeyIfNeeded = () => {};
 	instance.preparePythonDependencies = () => {};
-	instance.createArchive = ( directory, file ) => fs.writeFileSync( file, 'archive' );
-	instance.toolforgeDeploymentCommand = ( name, type, rebuild ) => {
+	instance.createArchive = ( directory, file, reupload ) => {
+		assert.equal( reupload, true );
+		fs.writeFileSync( file, 'archive' );
+	};
+	instance.toolforgeDeploymentCommand = ( name, type, rebuild, reupload ) => {
 		assert.equal( name, 'example' );
 		assert.equal( type, 'python3.13' );
 		assert.equal( rebuild, true );
+		assert.equal( reupload, true );
 		throw new Error( 'stop before remote connection' );
 	};
 
@@ -89,8 +98,14 @@ test( 'execute uploads the archive without requiring or running Selenium', async
 	instance.setupPassphrase = async () => { instance.askpass = { cleanup: () => { cleaned = true; } }; };
 	instance.secureKeyIfNeeded = () => {};
 	instance.preparePythonDependencies = () => {};
-	instance.createArchive = ( directory, file ) => fs.writeFileSync( file, 'archive' );
-	instance.toolforgeDeploymentCommand = () => 'command';
+	instance.createArchive = ( directory, file, reupload ) => {
+		assert.equal( reupload, false );
+		fs.writeFileSync( file, 'archive' );
+	};
+	instance.toolforgeDeploymentCommand = ( name, type, rebuild, reupload ) => {
+		assert.equal( reupload, false );
+		return 'command';
+	};
 	instance.remote = async ( creds, command, stream, size ) => {
 		assert.equal( command, 'command' );
 		assert.equal( size, 7 );
@@ -256,7 +271,7 @@ test( 'stops reading and fails when SSH exits during upload', async () => {
 	assert.equal( output.length, count );
 } );
 
-test( 'default deployments reuse the local venv and reject a missing one', ( t ) => {
+test( 'reusing a local venv rejects missing executables', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-quick-test-' ) );
 	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
 	const creds = { TOOLFORGE_TOOL_NAME: 'novem-test', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
@@ -272,7 +287,7 @@ test( 'default deployments reuse the local venv and reject a missing one', ( t )
 	assert.deepEqual( calls, [ [ 'novem-test', 'python3.13', temp ] ] );
 } );
 
-test( 'default deployments reject a venv older than requirements.txt', ( t ) => {
+test( 'reusing a local venv rejects one older than requirements.txt', ( t ) => {
 	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-quick-stale-' ) );
 	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
 	const creds = { TOOLFORGE_TOOL_NAME: 'novem-test', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
@@ -363,11 +378,11 @@ test( 'deployment preserves remote protected paths except tracked local files', 
 	write( home, '.hidden-old', 'delete' );
 	write( home, 'old/file', 'delete' );
 
-	deploy.createArchive( local, archive );
+	deploy.createArchive( local, archive, true );
 	const gitPath = run( 'git', [ '--exec-path' ] ).trim();
 	const bash = process.platform === 'win32' ?
 		path.resolve( gitPath, '..', '..', '..', 'bin', 'bash.exe' ) : 'bash';
-	const deploymentOutput = run( bash, [ '-c', deploy.deploymentCommand() ], {
+	const deploymentOutput = run( bash, [ '-c', deploy.deploymentCommand( true, true ) ], {
 		env: { ...process.env, HOME: home },
 		input: fs.readFileSync( archive ),
 		encoding: null
@@ -405,6 +420,44 @@ test( 'deployment preserves remote protected paths except tracked local files', 
 	assert.equal( fs.statSync( path.join( home, 'empty directory' ) ).isDirectory(), true );
 	for ( const name of [ '.kube/local-only', 'logs/local-only', '.hidden-old', 'old', 'scripts/credentials.txt' ] ) {
 		assert.equal( fs.existsSync( path.join( home, name ) ), false, name );
+	}
+} );
+
+test( 'venv upload and replacement are opt-in for both deployment paths', ( t ) => {
+	const temp = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-venv-test-' ) );
+	t.after( () => fs.rmSync( temp, { recursive: true, force: true } ) );
+	const local = path.join( temp, 'local' );
+	const archive = path.join( temp, 'deploy.tar' );
+	fs.mkdirSync( local );
+	run( 'git', [ 'init', '-q' ], { cwd: local } );
+	write( local, 'www/python/venv/bin/python', 'local python' );
+	write( local, 'www/python/venv/bin/celery', 'local celery' );
+	write( local, 'www/python/src/app.py', 'new code' );
+	run( 'git', [ 'add', '-f', 'www/python/venv/bin/python' ], { cwd: local } );
+	const gitPath = run( 'git', [ '--exec-path' ] ).trim();
+	const bash = process.platform === 'win32' ?
+		path.resolve( gitPath, '..', '..', '..', 'bin', 'bash.exe' ) : 'bash';
+
+	for ( const reupload of [ false, true ] ) {
+		deploy.createArchive( local, archive, reupload );
+		const entries = run( 'tar', [ '-tf', archive ] );
+		assert.equal( entries.includes( 'www/python/venv/' ), reupload );
+		for ( const rebuild of [ false, true ] ) {
+			const home = path.join( temp, `home-${ reupload }-${ rebuild }` );
+			write( home, 'www/python/venv/bin/python', 'remote python' );
+			write( home, 'www/python/venv/old-package', 'remote-only package' );
+			write( home, 'www/python/src/app.py', 'old code' );
+			write( home, 'www/old-file', 'old file' );
+			run( bash, [ '-c', deploy.deploymentCommand( rebuild, reupload ) ], {
+				env: { ...process.env, HOME: home },
+				input: fs.readFileSync( archive ),
+				encoding: null
+			} );
+			assert.equal( fs.readFileSync( path.join( home, 'www/python/src/app.py' ), 'utf8' ), 'new code' );
+			assert.equal( fs.readFileSync( path.join( home, 'www/python/venv/bin/python' ), 'utf8' ), reupload ? 'local python' : 'remote python' );
+			assert.equal( fs.existsSync( path.join( home, 'www/python/venv/old-package' ) ), !reupload );
+			assert.equal( fs.existsSync( path.join( home, 'www/old-file' ) ), !rebuild );
+		}
 	}
 } );
 
@@ -497,6 +550,8 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	write( local, 'new-file', 'deployed' );
 	write( home, 'old-file', 'still present during stop' );
 	write( home, 'new-file', 'previous version' );
+	write( home, 'www/python/venv/bin/python', 'remote python' );
+	write( home, 'www/python/venv/bin/celery', 'remote celery' );
 	deploy.createArchive( local, archive );
 
 	write( bin, 'webservice', '#!/bin/sh\nprintf "webservice %s\\n" "$*" >> "$TRACE"\nread -r ignored || :\n' );
@@ -549,9 +604,9 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	const shellTemp = process.platform === 'win32' ? run( bash, [ '-c', 'cygpath -u "$1"', '_', temp ] ).trim() : temp;
 	const shellHome = `${ shellTemp }/${ toolName }`;
 	const secret = 'secret $with ! symbols';
-	const command = `PATH="${ shellBin }:$PATH"; ${ deploy.toolforgeDeploymentCommand( toolName, 'python3.13', true, shellTemp ) }`;
+	const command = `PATH="${ shellBin }:$PATH"; ${ deploy.toolforgeDeploymentCommand( toolName, 'python3.13', true, false, shellTemp ) }`;
 	const env = { ...process.env, HOME: shellHome, TRACE: trace, CAPTURED: captured, TOOL_NAME: toolName };
-	const restartCommand = `PATH="${ shellBin }:$PATH"; ${ deploy.toolforgeDeploymentCommand( toolName, 'python3.13', false, shellTemp ) }`;
+	const restartCommand = `PATH="${ shellBin }:$PATH"; ${ deploy.toolforgeDeploymentCommand( toolName, 'python3.13', false, false, shellTemp ) }`;
 	const restart = spawnSync( bash, [ '-c', restartCommand ], {
 		env,
 		input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
@@ -560,6 +615,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	assert.equal( restart.status, 0, restart.stderr );
 	assert.equal( fs.readFileSync( path.join( home, 'old-file' ), 'utf8' ), 'still present during stop' );
 	assert.equal( fs.readFileSync( path.join( home, 'new-file' ), 'utf8' ), 'deployed' );
+	assert.equal( fs.readFileSync( path.join( home, 'www/python/venv/bin/python' ), 'utf8' ), 'remote python' );
 	assert.equal( fs.existsSync( captured ), false );
 	const restartCalls = fs.readFileSync( trace, 'utf8' );
 	assert.match( restartCalls, /rollout restart deployment\/refill-worker/ );
@@ -569,6 +625,22 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	assert.match( restartCalls, new RegExp( `rollout status deployment/${ toolName }` ) );
 	assert.doesNotMatch( restartCalls, /toolforge jobs (delete|run|restart)|toolforge envvars|webservice / );
 	assert.doesNotMatch( restart.stdout, /Removing existing unprotected files/ );
+
+	fs.rmSync( path.join( home, 'www/python/venv/bin/python' ) );
+	for ( const checkedCommand of [ restartCommand, command ] ) {
+		fs.writeFileSync( trace, '' );
+		const refused = spawnSync( bash, [ '-c', checkedCommand ], {
+			env,
+			input: Buffer.concat( [ Buffer.from( secret + '\n' ), fs.readFileSync( archive ) ] ),
+			encoding: 'utf8'
+		} );
+		assert.notEqual( refused.status, 0 );
+		assert.match( refused.stderr, /Remote virtual environment.*--reupload-venv/ );
+		assert.doesNotMatch( refused.stdout, /REFILL_DEPLOY_ARCHIVE_READY/ );
+		assert.equal( fs.readFileSync( trace, 'utf8' ), '' );
+		assert.equal( fs.readFileSync( path.join( home, 'old-file' ), 'utf8' ), 'still present during stop' );
+	}
+	write( home, 'www/python/venv/bin/python', 'remote python' );
 
 	for ( const failure of [
 		{ options: { FIRST_RUN: 'yes' }, message: /Managed webservice not found/ },
@@ -609,6 +681,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	assert.doesNotMatch( result.stdout, /secret/ );
 	assert.doesNotMatch( result.stderr, /secret/ );
 	assert.equal( fs.readFileSync( path.join( home, 'new-file' ), 'utf8' ), 'deployed' );
+	assert.equal( fs.readFileSync( path.join( home, 'www/python/venv/bin/python' ), 'utf8' ), 'remote python' );
 	const calls = fs.readFileSync( trace, 'utf8' );
 	assert.doesNotMatch( calls, /secret/ );
 	assert.ok( calls.indexOf( 'webservice python3.13 stop' ) < calls.indexOf( 'toolforge jobs run --image tool-containers/redis:latest' ) );
