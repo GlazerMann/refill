@@ -25,10 +25,10 @@ class HomepageRedirectError(Exception):
 
 
 class FetchError(Exception):
-    def __init__(self, url, info={}):
+    def __init__(self, url, info=None):
         super().__init__(url)
         self.type = "fetcherror"
-        self.info = info
+        self.info = {} if info is None else info
 
 
 # TODO: dead code. remove?

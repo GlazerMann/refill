@@ -29,3 +29,8 @@ class TestErrors(unittest.TestCase):
         self.assertEqual(str(error), "https://example.org")
         self.assertEqual(error.type, "fetcherror")
         self.assertEqual(error.info, {"type": "SSLError"})
+
+    def test_fetch_errors_do_not_share_default_details(self):
+        first = FetchError("https://example.org")
+        first.info["type"] = "SSLError"
+        self.assertEqual(FetchError("https://example.com").info, {})
