@@ -64,6 +64,7 @@
 				v-if="origWikicode && wikicode"
 				v-html="diff" />
 			<!-- eslint-enable vue/no-v-html -->
+			<label for="result-wikicode">{{ msg( 'result-wikicode' ) }}</label>
 			<v-textarea
 				id="result-wikicode"
 				v-model="wikicode"

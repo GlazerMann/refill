@@ -13,6 +13,7 @@
 	"wikicode-toggle": "Use custom wikicode",
 	"apiendpoint": "API endpoint",
 	"result": "Result",
+	"result-wikicode": "New wikicode:",
 	"result-partial": "The result below is not final and may change while processing continues.",
 	"preferences": "Preferences",
 	"preferences-button": "Preferences",

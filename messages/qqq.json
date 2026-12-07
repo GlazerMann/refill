@@ -12,6 +12,7 @@
 	"fixwikipage-fam": "{{Identical|Family}}",
 	"submit-error": "Shown when submitting a page fails and the API does not provide an error message.",
 	"result": "{{Identical|Result}}",
+	"result-wikicode": "Label displayed above the new wikicode textarea on the result page.",
 	"result-partial": "Shown while a partial result is displayed and the task is still processing.",
 	"preferences": "Used in the header of the user preferences dialog",
 	"preferences-button": "Label of the button leading to the user preferences dialog",
