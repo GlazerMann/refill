@@ -1,7 +1,4 @@
-# TODO: dead code. remove unused imports (re, urlparse)?
-import re  # noqa: F401
 from concurrent.futures import as_completed
-from urllib.parse import urlparse  # noqa: F401
 
 from ..dataparsers import DefaultChain
 from ..models import Citation
@@ -13,45 +10,30 @@ class FillExternal(Transform):
         super().__init__(ctx)
 
     def apply(self, wikicode):
-        futures = set()
-
-        linkCount = 0
-        completeCount = 0
-        errors = []
-
         self._ctx.reportProgress("SCANNING", 0, {})
-        for tag in wikicode.ifilter_external_links(recursive=False):
-            if tag.title:
-                continue
-
-            linkCount += 1
-
-            url = str(tag.url)
-            futures.add(self._ctx.executor.submit(self._fulfill, url, tag))
-
-        for future in as_completed(futures):
+        pending = {
+            self._ctx.executor.submit(self._fulfill, str(link.url)): link
+            for link in wikicode.ifilter_external_links(recursive=False)
+            if not link.title
+        }
+        for index, future in enumerate(as_completed(pending), 1):
             try:
-                future.result()
-            except Exception as e:
-                # TODO: possible bug. this raise makes one failing link abort the whole task and leaves errors.append() unreachable, so errors is always empty. investigate and fix?
-                raise
-                errors.append(str(e))
+                title = future.result()
+            except Exception as error:
+                self._ctx.reportError({"type": type(error).__name__})
             else:
-                completeCount += 1
+                if title:
+                    link = pending[future]
+                    link.title = title
+                    link.brackets = True
 
-            self._ctx.reportProgress(
-                "FETCHING", completeCount / linkCount, {"errors": errors}
-            )
+            self._ctx.reportProgress("FETCHING", index / len(pending), {})
 
         return wikicode
 
-    def _fulfill(self, url, tag):
-        citation = Citation()
-        citation.url = url
+    def _fulfill(self, url):
+        citation = Citation(url=url)
         citation.freezeOriginal()
-
-        for p in DefaultChain:
-            p.apply(citation)
-
-        tag.title = citation.title
-        tag.brackets = True
+        for parser in DefaultChain:
+            parser.apply(citation)
+        return citation.title

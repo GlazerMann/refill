@@ -27,10 +27,27 @@ class TestFillExternal(ContextTestCase):
         self.assertEqual(result, "See [https://example.org Existing]")
         parser.apply.assert_not_called()
 
-    def test_parser_exception_propagates(self):
-        transform = FillExternal(self.context)
+    def test_parser_exception_does_not_cancel_other_links(self):
+        def enrich(citation):
+            if citation.url.endswith("/bad"):
+                raise ValueError("download failed")
+            citation.title = "Other link"
+
         parser = Mock()
-        parser.apply.side_effect = ValueError("download failed")
+        parser.apply.side_effect = enrich
         with patch("refill.transforms.fillexternal.DefaultChain", [parser]):
-            with self.assertRaisesRegex(ValueError, "download failed"):
-                self.apply(transform, "https://example.org")
+            result = self.apply(
+                FillExternal(self.context),
+                "https://example.org/bad and https://example.org/good",
+            )
+        self.assertEqual(
+            result, "https://example.org/bad and [https://example.org/good Other link]"
+        )
+        self.assertEqual(self.context.errors[0]["type"], "ValueError")
+
+    def test_missing_title_keeps_original_link(self):
+        with patch("refill.transforms.fillexternal.DefaultChain", []):
+            self.assertEqual(
+                self.apply(FillExternal(self.context), "https://example.org"),
+                "https://example.org",
+            )
