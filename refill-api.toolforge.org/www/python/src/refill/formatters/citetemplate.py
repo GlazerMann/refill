@@ -42,6 +42,10 @@ class CiteTemplate(Formatter):
     TEMPLATE_FALLBACK = {
         "webpage": "Cite web",
         "bookSection": "Cite book",
+        "book": "Cite book",
+        "manuscript": "Cite book",
+        "magazineArticle": "Cite news",
+        "newspaperArticle": "Cite news",
         "default": "Cite web",
         "journalArticle": "Cite journal",
     }
@@ -64,22 +68,30 @@ class CiteTemplate(Formatter):
 
         return str(template)
 
-    def _fragment_date(self, template, citation, field="date"):
+    def _fragment_date(self, template, citation, field="date", param=None):
         fmt = self._ctx.getDateFormat()
         if field in citation:
             page = self._ctx.getPage()
             lang = "en" if not page else page.site.lang
-            template.add(field, Utils.formatDate(citation[field], lang, fmt))
+            template.add(param or field, Utils.formatDate(citation[field], lang, fmt))
+
+    def _fragment_archiveurl(self, template, citation):
+        if "archiveurl" in citation:
+            template.add("archive-url", citation.archiveurl)
 
     def _fragment_archivedate(self, template, citation):
-        self._fragment_date(template, citation, field="archivedate")
+        self._fragment_date(
+            template, citation, field="archivedate", param="archive-date"
+        )
 
     def _fragment_accessdate(self, template, citation):
-        self._fragment_date(template, citation, field="accessdate")
+        self._fragment_date(template, citation, field="accessdate", param="access-date")
 
     def _fragment_deadurl(self, template, citation):
-        if "archiveurl" in citation:
-            template.add("deadurl", "y")
+        if "archiveurl" in citation and (
+            citation.deadurl or citation.isOriginal("deadurl")
+        ):
+            template.add("url-status", "dead" if citation.deadurl else "live")
 
     def _fragment_authors(self, template, citation, field="authors"):
         para = "editor" if field == "editors" else "author"
@@ -101,8 +113,11 @@ class CiteTemplate(Formatter):
     ):
         istr = str(index) if index else ""
 
-        if type(name) is list:
-            template.add(multiprefix + "first" + istr, name[0])
-            template.add(multiprefix + "last" + istr, name[1])
-        else:
+        if isinstance(name, list):
+            first, last = (name + ["", ""])[:2]
+            if first:
+                template.add(multiprefix + "first" + istr, first)
+            if last:
+                template.add(multiprefix + "last" + istr, last)
+        elif name:
             template.add(para + istr, name)

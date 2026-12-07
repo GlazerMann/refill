@@ -44,12 +44,11 @@ class Utils:
         of a date object.
         """
 
-        # reFill provides a platform-independent implementation of a
-        # non-zero-padded day of the month directive, %=d
+        # Keep the non-zero-padded day independent of the C library.
         SPECIAL_FORMAT = {
             "en": {
-                "mdy": "%B %=d, %Y",
-                "dmy": "%=d %B %Y",
+                "mdy": "%B {day}, %Y",
+                "dmy": "{day} %B %Y",
                 "numeric": "%Y-%m-%d",
             },
         }
@@ -57,9 +56,6 @@ class Utils:
         if lang in SPECIAL_FORMAT and format in SPECIAL_FORMAT[lang]:
             f = SPECIAL_FORMAT[lang][format]
 
-            if callable(f):
-                return f(date)
-            else:
-                return date.strftime(f).replace("%=d", str(date.day))
+            return date.strftime(f).format(day=date.day)
         else:
             return "{}-{:02}-{:02}".format(date.year, date.month, date.day)

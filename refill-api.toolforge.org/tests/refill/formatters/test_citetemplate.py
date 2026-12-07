@@ -34,7 +34,7 @@ class TestCiteTemplate(unittest.TestCase):
         self.assertEqual(
             self.formatter.format(citation),
             "{{Cite web|title=Example|date=2015-06-17"
-            "|archivedate=2016-01-05|accessdate=2025-05-01}}",
+            "|archive-date=2016-01-05|access-date=2025-05-01}}",
         )
 
     def test_article_includes_multiple_authors_and_archive(self):
@@ -48,7 +48,7 @@ class TestCiteTemplate(unittest.TestCase):
         result = self.formatter.format(citation)
         self.assertEqual(
             result,
-            "{{Cite journal|archiveurl=https://archive.org/a|deadurl=y|title=Paper"
+            "{{Cite journal|archive-url=https://archive.org/a|title=Paper"
             "|author1=Alice|author2=Bob|journal=Journal}}",
         )
 
@@ -62,3 +62,16 @@ class TestCiteTemplate(unittest.TestCase):
             self.formatter.format(citation),
             "{{Cite web|first=Jane|last=Smith|editor=Editor}}",
         )
+
+    def test_explicit_live_archive_and_short_editor_name(self):
+        citation = Citation(
+            type="magazineArticle",
+            title="Article",
+            archiveurl="https://archive.org/a",
+            deadurl=False,
+            editors=[["Jane"]],
+        )
+        result = self.formatter.format(citation)
+        self.assertTrue(result.startswith("{{Cite news|"))
+        self.assertIn("|url-status=live", result)
+        self.assertIn("|editor-first=Jane", result)
