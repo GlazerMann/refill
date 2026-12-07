@@ -20,12 +20,12 @@ The entire website uses a URL rewrite rule in a .lighttpd.conf config file to re
 nvm use 26
 cd refill.toolforge.org
 npm install
-npm run dev
+npm start
 ```
 
 Then visit http://localhost:8087/
 
-You will need to cancel (Ctrl-C) and then re-run `npm run dev` when modifying certain files (such as config.development.js).
+You will need to cancel (Ctrl-C) and then re-run `npm start` when modifying certain files (such as config.development.js).
 
 By default this frontend uses the Toolforge backend. For a local frontend and backend together, see the [Docker instructions](../README.md#docker).
 
