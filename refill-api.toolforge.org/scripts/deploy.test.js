@@ -43,12 +43,13 @@ test( 'execute performs a dry run without connecting or preparing dependencies',
 	assert.equal( fs.existsSync( path.dirname( archivePath ) ), false );
 } );
 
-test( 'execute uploads the archive and returns the Selenium test result', async ( t ) => {
+test( 'execute uploads the archive without requiring or running Selenium', async ( t ) => {
 	const instance = new Deploy();
 	instance.dryRun = false;
-	instance.seleniumRunner = __filename;
+	instance.seleniumRunner = path.join( __filename, 'missing' );
 	const previousExitCode = process.exitCode;
 	t.after( () => { process.exitCode = previousExitCode; } );
+	process.exitCode = 0;
 	let cleaned = false;
 	instance.loadCredentials = () => ( { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' } );
 	instance.setupPassphrase = async () => { instance.askpass = { cleanup: () => { cleaned = true; } }; };
@@ -65,11 +66,11 @@ test( 'execute uploads the archive and returns the Selenium test result', async 
 		}
 		assert.equal( content, 'archive' );
 	};
-	instance.runBackendSeleniumTests = async () => 1;
+	instance.runBackendSeleniumTests = () => { throw new Error( 'Unexpected Selenium test run' ); };
 
 	await instance.execute();
 
-	assert.equal( process.exitCode, 1 );
+	assert.equal( process.exitCode, 0 );
 	assert.equal( cleaned, true );
 } );
 
@@ -77,7 +78,6 @@ test( 'execute cleans up after a remote failure', async () => {
 	const instance = new Deploy();
 	instance.dryRun = false;
 	instance.quick = true;
-	instance.seleniumRunner = __filename;
 	const calls = [];
 	const creds = { TOOLFORGE_TOOL_NAME: 'example', TOOLFORGE_WEBSERVICE_TYPE: 'python3.13' };
 	let archivePath;
@@ -158,51 +158,6 @@ test( 'passphrase setup provides an SSH helper that reads the environment', asyn
 		instance.askpass.cleanup();
 	}
 	assert.equal( fs.existsSync( instance.askpass.file ), false );
-} );
-
-test( 'runs the backend Selenium spec and only displays individual results', async () => {
-	const output = [];
-	let options;
-	const code = await deploy.runBackendSeleniumTests( ( command, args, spawnOptions ) => {
-		assert.equal( command, process.execPath );
-		assert.deepEqual( args.slice( 1, 5 ), [ 'run', 'wdio.conf.js', '--spec', 'tests/selenium/specs/backend_api.js' ] );
-		options = spawnOptions;
-		return spawn( process.execPath, [ '-e', [
-			'console.log("runner noise");',
-			'console.error("more noise");',
-			'process.stdout.write("[0-0] REFILL_DEPLOY_TEST_RESULT {\\"title\\":\\"host A test\\",\\"status\\":\\"PASS\\"}\\n");',
-			'process.stdout.write("[0-0] REFILL_DEPLOY_TEST_RESULT {\\"title\\":\\"host B test\\",\\"status\\":\\"PASS\\"}\\n");'
-		].join( '' ) ], { stdio: [ 'ignore', 'pipe', 'pipe' ] } );
-	}, ( line ) => output.push( line ) );
-	assert.equal( options.env.REFILL_DEPLOY_TEST_RESULTS, '1' );
-	assert.equal( path.basename( options.cwd ), 'refill.toolforge.org' );
-	assert.equal( code, 0 );
-	assert.deepEqual( output, [ 'PASS: host A test', 'PASS: host B test' ] );
-} );
-
-test( 'keeps all test results and returns a failure exit code without stopping the runner', async () => {
-	const output = [];
-	const code = await deploy.runBackendSeleniumTests( () => spawn( process.execPath, [ '-e', [
-		'console.log(\'REFILL_DEPLOY_TEST_RESULT {"title":"first","status":"FAIL"}\');',
-		'console.log(\'REFILL_DEPLOY_TEST_RESULT {"title":"second","status":"PASS"}\');',
-		'process.exitCode = 1;'
-	].join( '' ) ], { stdio: [ 'ignore', 'pipe', 'pipe' ] } ), ( line ) => output.push( line ) );
-	assert.equal( code, 1 );
-	assert.deepEqual( output, [ 'FAIL: first', 'PASS: second' ] );
-} );
-
-test( 'rejects missing or malformed Selenium results', async () => {
-	for ( const output of [ 'runner failed', 'REFILL_DEPLOY_TEST_RESULT null' ] ) {
-		await assert.rejects( deploy.runBackendSeleniumTests( () => spawn( process.execPath, [
-			'-e', `console.log(${ JSON.stringify( output ) })`
-		], { stdio: [ 'ignore', 'pipe', 'pipe' ] } ) ), /did not report valid results/ );
-	}
-} );
-
-test( 'reports a runner failure even when all reported tests passed', async () => {
-	await assert.rejects( deploy.runBackendSeleniumTests( () => spawn( process.execPath, [
-		'-e', 'console.log(\'REFILL_DEPLOY_TEST_RESULT {"title":"test","status":"PASS"}\'); process.exitCode = 1;'
-	], { stdio: [ 'ignore', 'pipe', 'pipe' ] } ), () => {} ), /runner failed/ );
 } );
 
 test( 'does not read or report archive progress when remote checks fail', async () => {

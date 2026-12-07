@@ -100,18 +100,6 @@ checks the recreated deployments, pings Celery through Redis, and retries the
 public API readiness check while it starts. If a step fails, the deployment
 stops; inspect its error and the Toolforge logs before retrying.
 
-Finally, the script runs `backend_api.js` against both `refill-api` and
-`novem-test`, printing each test's result. It runs the whole file even if tests
-fail; failures set a nonzero exit code and do not roll back the deployment.
-The tests submit jobs and may fetch external pages, but do not save wiki edits.
-Install the frontend dependencies with `npm ci` in `refill.toolforge.org` and
-have Chrome available before deploying. For full failure details, run:
-
-```
-cd refill.toolforge.org
-npx wdio run wdio.conf.js --spec tests/selenium/specs/backend_api.js
-```
-
 The script does not delete legacy deployments it did not create. In particular,
 the existing `refill-api-worker` and `refill-api-scheduler` deployments use
 shared Redis and need a separate migration before deploying to `refill-api`;

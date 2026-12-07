@@ -5,7 +5,6 @@
  *   2. SSH into login.toolforge.org and `become` the tool account
  *   3. Stop the ReFill webservice and jobs before replacing their files
  *   4. Upload the files, recreate Redis and the worker, and start the webservice
- *   5. Run the backend Selenium tests
  *
  * Usage: node scripts/deploy.js [--dry-run] [--quick]
  *
@@ -28,8 +27,6 @@ class Deploy {
 		this.dryRun = this.args.has( '--dry-run' );
 		this.quick = this.args.has( '--quick' );
 		this.apiDir = path.resolve( __dirname, '..' );
-		this.frontendDir = path.resolve( this.apiDir, '..', 'refill.toolforge.org' );
-		this.seleniumRunner = path.join( this.frontendDir, 'node_modules', '@wdio', 'cli', 'bin', 'wdio.js' );
 		this.credentialsPath = path.join( __dirname, 'credentials.txt' );
 		this.protectedDirectories = [ '.kube', '.toolskube', 'logs' ];
 		this.protectedFiles = [ '.bash_history', '.bash_logout', '.bashrc', '.profile', 'replica.my.cnf' ];
@@ -40,9 +37,6 @@ class Deploy {
 
 	async execute() {
 		const creds = this.loadCredentials();
-		if ( !this.dryRun && !fs.existsSync( this.seleniumRunner ) ) {
-			this.fail( 'Frontend Selenium dependencies are missing. Run npm ci in /refill.toolforge.org/ folder before deploying.' );
-		}
 		const archiveDir = fs.mkdtempSync( path.join( os.tmpdir(), 'refill-deploy-' ) );
 		try {
 			const archivePath = path.join( archiveDir, 'deploy.tar' );
@@ -55,15 +49,13 @@ class Deploy {
 			this.createArchive( this.apiDir, archivePath );
 			console.warn( 'Warning: the upload includes ignored files other than scripts/credentials.txt. Toolforge files may be publicly readable.' );
 			if ( this.dryRun ) {
-				console.log( `Dry run: would ${ this.quick ? 'reuse the local Python environment' : 'build the Python environment with Docker' }, rebuild ReFill infrastructure, replace files for "${ creds.TOOLFORGE_TOOL_NAME }" using ${ creds.TOOLFORGE_WEBSERVICE_TYPE }, and run backend Selenium tests.` );
+				console.log( `Dry run: would ${ this.quick ? 'reuse the local Python environment' : 'build the Python environment with Docker' }, rebuild ReFill infrastructure, and replace files for "${ creds.TOOLFORGE_TOOL_NAME }" using ${ creds.TOOLFORGE_WEBSERVICE_TYPE }.` );
 				return;
 			}
 			console.log( 'Connecting to Toolforge; the archive will be streamed after the remote checks.' );
 			const command = this.toolforgeDeploymentCommand( creds.TOOLFORGE_TOOL_NAME, creds.TOOLFORGE_WEBSERVICE_TYPE );
 			await this.remote( creds, command, fs.createReadStream( archivePath ), fs.statSync( archivePath ).size );
 			console.log( '\nBack-end deployment complete.' );
-			console.log( 'Running backend Selenium tests...' );
-			process.exitCode = await this.runBackendSeleniumTests();
 		} finally {
 			if ( this.askpass ) {
 				this.askpass.cleanup();
@@ -504,54 +496,6 @@ class Deploy {
 			this.fail( 'Cannot use --quick: requirements.txt is newer than the local virtual environment. Run a normal deployment (without --quick) to rebuild it.' );
 		}
 		console.log( 'Quick deployment: using the existing local Python environment; skipping Docker.' );
-	}
-
-	runBackendSeleniumTests( spawnProcess = spawn, writeLine = ( line ) => console.log( line ) ) {
-		return new Promise( ( resolve, reject ) => {
-			const child = spawnProcess( process.execPath, [
-				this.seleniumRunner, 'run', 'wdio.conf.js', '--spec', 'tests/selenium/specs/backend_api.js', '--logLevel', 'silent'
-			], {
-				cwd: this.frontendDir,
-				env: { ...process.env, REFILL_DEPLOY_TEST_RESULTS: '1' },
-				stdio: [ 'ignore', 'pipe', 'pipe' ]
-			} );
-			const marker = 'REFILL_DEPLOY_TEST_RESULT ';
-			let results = 0;
-			let failed = false;
-			let invalidResult = false;
-			const lines = readline.createInterface( { input: child.stdout } );
-			lines.on( 'line', ( line ) => {
-				const start = line.indexOf( marker );
-				if ( start === -1 ) {
-					return;
-				}
-				let result;
-				try {
-					result = JSON.parse( line.slice( start + marker.length ) );
-				} catch ( error ) {
-					invalidResult = true;
-					return;
-				}
-				if ( !result || typeof result.title !== 'string' || ![ 'PASS', 'FAIL', 'SKIP' ].includes( result.status ) ) {
-					invalidResult = true;
-					return;
-				}
-				results++;
-				failed ||= result.status !== 'PASS';
-				writeLine( `${ result.status }: ${ result.title }` );
-			} );
-			child.stderr.resume();
-			child.on( 'error', ( error ) => reject( new Error( `Could not start backend Selenium tests: ${ error.message }` ) ) );
-			child.on( 'close', ( code ) => {
-				if ( invalidResult || results === 0 ) {
-					reject( new Error( 'Backend Selenium tests did not report valid results. Run the backend API spec directly for details.' ) );
-				} else if ( code !== 0 && !failed ) {
-					reject( new Error( 'The backend Selenium runner failed. Run the backend API spec directly for details.' ) );
-				} else {
-					resolve( code === 0 && !failed ? 0 : ( code || 1 ) );
-				}
-			} );
-		} );
 	}
 }
 
