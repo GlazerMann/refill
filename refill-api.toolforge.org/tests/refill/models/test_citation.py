@@ -29,6 +29,21 @@ class TestCitation(unittest.TestCase):
         self.assertNotIn("pagefrom", citation)
         self.assertNotIn("pageto", citation)
 
+    def test_computed_pages_are_strings_and_do_not_change_citation_state(self):
+        for endpoints in (
+            {"pagefrom": 12},
+            {"pageto": 12},
+            {"pagefrom": 12, "pageto": 12},
+        ):
+            with self.subTest(endpoints=endpoints):
+                citation = Citation(**endpoints)
+                self.assertEqual(citation.pages, "12")
+                self.assertEqual(citation["pages"], "12")
+                self.assertEqual(citation, Citation(**endpoints))
+                for endpoint in endpoints:
+                    del citation[endpoint]
+                self.assertNotIn("pages", citation)
+
     def test_original_and_derived_fields_after_freeze(self):
         citation = Citation(url="https://example.org")
         citation.freezeOriginal()
