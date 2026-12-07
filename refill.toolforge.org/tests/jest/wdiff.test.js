@@ -51,3 +51,39 @@ test( 'preserves inserted text around adjacent change and error markers', () => 
 	expect( fragments.filter( ( fragment ) => [ '=', '+', 'r' ].includes( fragment.type ) )
 		.map( ( fragment ) => fragment.text ).join( '' ) ).toBe( markedWikitext );
 } );
+
+// In Unicode mode, this range matches only unpaired UTF-16 surrogates.
+const loneSurrogate = /[\uD800-\uDFFF]/u;
+
+test( 'diff highlights complete graphemes', () => {
+	for ( const [ before, after ] of [
+		[ '😀', '😃' ],
+		[ '𠮷', '𠮶' ],
+		[ '👩‍🔬', '👩‍🚀' ],
+		[ '🇯🇵', '🇯🇲' ],
+		[ 'e\u0301', 'e\u0300' ]
+	] ) {
+		const html = new WikEdDiff().diff( 'Start ' + before + ' end', 'Start ' + after + ' end' );
+		expect( html ).not.toMatch( loneSurrogate );
+		expect( html ).toContain( '>' + before + '</span>' );
+		expect( html ).toContain( '>' + after + '</span>' );
+	}
+} );
+
+test( 'clipping keeps surrogate pairs intact at both ends', () => {
+	for ( const [ left, right, leading ] of [ [ 1300, 498, true ], [ 498, 1300, false ] ] ) {
+		const text = 'a'.repeat( left ) + '𠮷' + 'b'.repeat( right );
+		const before = leading ? text + ' OLD' : 'OLD ' + text;
+		const after = leading ? text + ' NEW' : 'NEW ' + text;
+		const html = new WikEdDiff().diff( before, after );
+		expect( html ).toContain( 'wikEdDiffOmittedChars' );
+		expect( html ).not.toMatch( loneSurrogate );
+	}
+} );
+
+test( 'long moved-block tooltips use safe clipping offsets', () => {
+	const text = 'a'.repeat( 376 ) + '😀' + 'b'.repeat( 400 );
+	const html = new WikEdDiff().htmlCustomize( '<span title="{title}"></span>', 1, text );
+	expect( html ).toContain( '[...]' );
+	expect( html ).not.toMatch( loneSurrogate );
+} );

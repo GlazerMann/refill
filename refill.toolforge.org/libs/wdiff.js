@@ -146,6 +146,29 @@
 /** Define global objects. */
 var wikEdDiffConfig;
 
+var wikEdDiffGraphemes = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function' ?
+	new Intl.Segmenter( undefined, { granularity: 'grapheme' } ) : null;
+
+/** Move a UTF-16 offset to the edge of the grapheme it falls inside. */
+function wikEdDiffBoundary( text, offset, forward, segments ) {
+	if ( offset <= 0 || offset >= text.length ) {
+		return offset;
+	}
+	if ( segments ) {
+		var grapheme = segments.containing( offset );
+		return forward && offset !== grapheme.index ?
+			grapheme.index + grapheme.segment.length : grapheme.index;
+	}
+
+	// Older browsers can still keep UTF-16 surrogate pairs together.
+	var before = text.charCodeAt( offset - 1 );
+	var after = text.charCodeAt( offset );
+	if ( before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff ) {
+		return offset + ( forward ? 1 : -1 );
+	}
+	return offset;
+}
+
 /**
  * wikEd diff main class.
  *
@@ -3650,11 +3673,14 @@ var WikEdDiff = function () {
 				continue;
 			}
 
+			var segments = wikEdDiffGraphemes && /[^\x00-\x7f]/.test( text ) ?
+				wikEdDiffGraphemes.segment( text ) : null;
+
 			// Split left text
 			var textLeft = null;
 			var omittedLeft = null;
 			if ( rangeLeft !== null ) {
-				textLeft = text.slice( 0, rangeLeft );
+				textLeft = text.slice( 0, wikEdDiffBoundary( text, rangeLeft, false, segments ) );
 
 				// Remove trailing empty lines
 				textLeft = textLeft.replace( this.config.regExp.clipTrimNewLinesLeft, '' );
@@ -3674,7 +3700,7 @@ var WikEdDiff = function () {
 			var textRight = null;
 			var omittedRight = null;
 			if ( rangeRight !== null ) {
-				textRight = text.slice( rangeRight );
+				textRight = text.slice( wikEdDiffBoundary( text, rangeRight, true, segments ) );
 
 				// Remove leading empty lines
 				textRight = textRight.replace( this.config.regExp.clipTrimNewLinesRight, '' );
@@ -4014,10 +4040,10 @@ var WikEdDiff = function () {
 			var end = 128;
 			var gapMark = ' [...] ';
 			if ( title.length > max ) {
-				title =
-					title.substr( 0, max - gapMark.length - end ) +
-					gapMark +
-					title.substr( title.length - end );
+				var segments = wikEdDiffGraphemes && wikEdDiffGraphemes.segment( title );
+				var keepLeft = wikEdDiffBoundary( title, max - gapMark.length - end, false, segments );
+				var keepRight = wikEdDiffBoundary( title, title.length - end, true, segments );
+				title = title.slice( 0, keepLeft ) + gapMark + title.slice( keepRight );
 			}
 			title = this.htmlEscape( title );
 			title = title.replace( /\t/g, '&nbsp;&nbsp;');
@@ -4509,16 +4535,37 @@ WikEdDiff.WikEdDiffText = function ( text, parent ) {
 		var split = [];
 		var regExpMatch;
 		var lastIndex = 0;
-		var regExp = this.parent.config.regExp.split[level];
-		while ( ( regExpMatch = regExp.exec( text ) ) !== null ) {
-			if ( regExpMatch.index > lastIndex ) {
-				split.push( text.substring( lastIndex, regExpMatch.index ) );
-			}
-			split.push( regExpMatch[0] );
-			lastIndex = regExp.lastIndex;
+		var hasNonAscii = /[^\x00-\x7f]/.test( text );
+		var segments = hasNonAscii && wikEdDiffGraphemes && wikEdDiffGraphemes.segment( text );
+		if ( level === 'character' && segments ) {
+			split = Array.from( segments, function ( grapheme ) { return grapheme.segment; } );
 		}
-		if ( lastIndex < text.length ) {
-			split.push( text.substring( lastIndex ) );
+		else {
+			var regExp = this.parent.config.regExp.split[level];
+			while ( ( regExpMatch = regExp.exec( text ) ) !== null ) {
+				if ( regExpMatch.index > lastIndex ) {
+					split.push( text.substring( lastIndex, regExpMatch.index ) );
+				}
+				split.push( regExpMatch[0] );
+				lastIndex = regExp.lastIndex;
+			}
+			if ( lastIndex < text.length ) {
+				split.push( text.substring( lastIndex ) );
+			}
+			if ( hasNonAscii && split.length > 1 ) {
+				// Coarser regex matches can also end inside a grapheme.
+				var aligned = [];
+				var start = 0;
+				var offset = 0;
+				for ( var part = 0; part < split.length; part ++ ) {
+					offset += split[part].length;
+					if ( wikEdDiffBoundary( text, offset, false, segments ) === offset ) {
+						aligned.push( text.slice( start, offset ) );
+						start = offset;
+					}
+				}
+				split = aligned;
+			}
 		}
 
 		// Cycle through new tokens
