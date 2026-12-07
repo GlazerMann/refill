@@ -1,0 +1,34 @@
+name: Deploy script tests
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+
+      - name: Install front end dependencies
+        working-directory: refill.toolforge.org
+        run: npm ci
+
+      - name: Test front end deploy script
+        working-directory: refill.toolforge.org
+        run: npm run test:deploy -- --runInBand
+
+      - name: Test back end deploy script
+        working-directory: refill-api.toolforge.org
+        run: node --test scripts/deploy.test.js
