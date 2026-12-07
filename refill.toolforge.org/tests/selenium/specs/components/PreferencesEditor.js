@@ -1,0 +1,119 @@
+const fs = require( 'node:fs' );
+const path = require( 'node:path' );
+
+describe( 'Interface language preference', () => {
+	async function openPreferences() {
+		await $( '#preferences-btn' ).click();
+		await $( '.v-select:has(#interface-language-select) .v-select__selection-text' ).waitForDisplayed();
+	}
+
+	async function selectSpanish() {
+		await $( '.v-select:has(#interface-language-select)' ).click();
+		await $( '//*[@role="option" and contains(., "es - Spanish")]' ).click();
+	}
+
+	beforeEach( async () => {
+		await browser.url( '/' );
+		await browser.deleteCookies( [ 'TsIntuition_userlang' ] );
+	} );
+
+	afterEach( async () => {
+		await browser.deleteCookies( [ 'TsIntuition_userlang' ] );
+	} );
+
+	it( 'lists every interface language in code order with a readable name', async () => {
+		await browser.refresh();
+		await openPreferences();
+		await $( '.v-select:has(#interface-language-select)' ).click();
+		const options = await browser.execute( async () => {
+			const list = document.querySelector( '[role="listbox"]' );
+			const found = {};
+			await new Promise( ( resolve ) => setTimeout( resolve, 300 ) );
+			for ( let position = 0; position < list.scrollHeight + list.clientHeight; position += 120 ) {
+				list.scrollTop = position;
+				list.dispatchEvent( new Event( 'scroll' ) );
+				await new Promise( ( resolve ) => setTimeout( resolve, 160 ) );
+				list.querySelectorAll( '[role="option"]' ).forEach( ( option ) => {
+					found[ option.getAttribute( 'aria-posinset' ) ] = option.textContent.trim();
+				} );
+			}
+			return Object.values( found );
+		} );
+		const expectedCodes = fs.readdirSync( path.resolve( __dirname, '../../../../../messages' ) )
+			.filter( ( file ) => file.endsWith( '.json' ) && file !== 'qqq.json' )
+			.map( ( file ) => file.slice( 0, -5 ) ).sort();
+		expect( options.map( ( option ) => option.split( ' - ' )[ 0 ] ) ).toEqual( expectedCodes );
+		expect( options ).toContain( 'en - English' );
+		expect( options ).toContain( 'diq - Zaza' );
+		expect( options ).toContain( 'sr-ec - Serbian (Cyrillic)' );
+	} );
+
+	it( 'defaults to English for missing and invalid cookies', async () => {
+		for ( const value of [ null, 'invalid-language', 'qqq' ] ) {
+			if ( value ) {
+				await browser.setCookies( { name: 'TsIntuition_userlang', value } );
+			} else {
+				await browser.deleteCookies( [ 'TsIntuition_userlang' ] );
+			}
+			await browser.refresh();
+			await expect( $( 'h2.tagline' ) ).toHaveText( 'Expand bare references with ease' );
+			await openPreferences();
+			await expect( $( '.v-select:has(#interface-language-select) .v-select__selection-text' ) ).toHaveText( 'en - English' );
+			await browser.refresh();
+		}
+	} );
+
+	it( 'loads a valid cookie and preserves the selected language after saving', async () => {
+		await browser.setCookies( { name: 'TsIntuition_userlang', value: 'es' } );
+		await browser.refresh();
+		await expect( $( 'h2.tagline' ) ).toHaveText( 'Ampliar las referencias sencillas con facilidad' );
+		await openPreferences();
+		await expect( $( '.v-select:has(#interface-language-select) .v-select__selection-text' ) ).toHaveText( 'es - Spanish' );
+		await $( '#save-preferences-btn' ).click();
+		await $( '#save-preferences-btn' ).waitForDisplayed( { reverse: true } );
+		await browser.refresh();
+		await openPreferences();
+		await expect( $( '.v-select:has(#interface-language-select) .v-select__selection-text' ) ).toHaveText( 'es - Spanish' );
+	} );
+
+	it( 'saves the cookie and changes the interface without reloading', async () => {
+		await browser.refresh();
+		await browser.execute( () => {
+			window.languageTestPage = true;
+		} );
+		await openPreferences();
+		await selectSpanish();
+		expect( await browser.getCookies( { name: 'TsIntuition_userlang' } ) ).toHaveLength( 0 );
+		await $( '#save-preferences-btn' ).click();
+		await $( '#save-preferences-btn' ).waitForDisplayed( { reverse: true } );
+		await expect( $( 'h2.tagline' ) ).toHaveText( 'Ampliar las referencias sencillas con facilidad' );
+		expect( await browser.execute( () => window.languageTestPage ) ).toBe( true );
+		const cookies = await browser.getCookies( { name: 'TsIntuition_userlang' } );
+		expect( cookies[ 0 ].value ).toBe( 'es' );
+		await browser.refresh();
+		await openPreferences();
+		await expect( $( '.v-select:has(#interface-language-select) .v-select__selection-text' ) ).toHaveText( 'es - Spanish' );
+	} );
+
+	it( 'reports a blocked language cookie without closing the dialog', async () => {
+		await browser.setCookies( { name: 'TsIntuition_userlang', value: 'en' } );
+		await browser.refresh();
+		await openPreferences();
+		await selectSpanish();
+		await browser.execute( () => {
+			const descriptor = Object.getOwnPropertyDescriptor( Document.prototype, 'cookie' );
+			Object.defineProperty( document, 'cookie', {
+				configurable: true,
+				get() {
+					return descriptor.get.call( document );
+				},
+				set() {}
+			} );
+		} );
+		await $( '#save-preferences-btn' ).click();
+		await expect( $( '.v-dialog .v-alert[role="alert"]' ) ).toHaveText(
+			expect.stringContaining( 'Could not save the interface language cookie. Check your browser settings and try again.' )
+		);
+		await expect( $( '#save-preferences-btn' ) ).toBeDisplayed();
+	} );
+} );

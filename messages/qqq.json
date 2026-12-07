@@ -25,6 +25,8 @@
 	"preferences-addAccessDates": "Label of a user preference toggle. Used in the user preferences dialog.",
 	"preferences-button": "Label of the button leading to the user preferences dialog",
 	"preferences-dateFormatEn": "Label of a user preference drop-down. Used in the user preferences dialog.",
+	"preferences-interface-language": "Label of the interface language selector in the user preferences dialog.",
+	"preferences-interface-language-error": "Error shown when the interface language preference cannot be saved in a browser cookie.",
 	"preferences-save": "Label of the button to save user preferences",
 	"previewandsave": "Label of the result page button that opens the wiki's edit preview and save form.",
 	"report": "Title of the dialog for reporting a faulty suggested change.",

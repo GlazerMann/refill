@@ -19,6 +19,8 @@
 	"preferences-addAccessDates": "Add access dates to citations",
 	"preferences-button": "Preferences",
 	"preferences-dateFormatEn": "Default date format (English only)",
+	"preferences-interface-language": "Interface language",
+	"preferences-interface-language-error": "Could not save the interface language cookie. Check your browser settings and try again.",
 	"preferences-save": "Save Preferences",
 	"previewandsave": "Preview / Save",
 	"report": "Report A Problem",

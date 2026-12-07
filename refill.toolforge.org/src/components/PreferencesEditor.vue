@@ -8,6 +8,19 @@
 				<v-toolbar-title>{{ msg( 'preferences' ) }}</v-toolbar-title>
 			</v-toolbar>
 			<v-card-text v-if="!loading">
+				<v-select
+					id="interface-language-select"
+					v-model="interfaceLanguage"
+					:label="msg( 'preferences-interface-language' )"
+					:items="languageOptions"
+					variant="underlined"
+				/>
+				<v-alert
+					v-if="languageError"
+					type="error"
+					role="alert">
+					{{ languageError }}
+				</v-alert>
 				<v-checkbox
 					id="add-access-dates-checkbox"
 					v-model="preferences.addAccessDates"
@@ -44,6 +57,7 @@
 <script>
 import { toRaw } from 'vue';
 import Store from '../Store';
+import { getLanguage, languageOptions, setLanguage } from '../i18n';
 
 // Mirrors the defaults in the API's preferencesModel
 const DefaultPreferences = {
@@ -57,6 +71,9 @@ export default {
 			dialog: false,
 			loading: true,
 			preferences: DefaultPreferences,
+			interfaceLanguage: getLanguage(),
+			languageOptions,
+			languageError: '',
 			enDateFormats: [ 'mdy', 'dmy', 'numeric' ]
 		};
 	},
@@ -67,13 +84,21 @@ export default {
 			this.dialog = true;
 			this.loadPreferences();
 		},
-		save() {
-			this.savePreferences().then( () => {
-				this.dialog = false;
-			} );
+		async save() {
+			await this.savePreferences();
+			try {
+				setLanguage( this.interfaceLanguage );
+			} catch ( error ) {
+				console.error( error );
+				this.languageError = this.msg( 'preferences-interface-language-error' );
+				return;
+			}
+			this.dialog = false;
 		},
 		async loadPreferences() {
 			this.loading = true;
+			this.interfaceLanguage = getLanguage();
+			this.languageError = '';
 			const preferences = await Store.getItem( 'userpref' );
 			const defaults = structuredClone( DefaultPreferences );
 			this.preferences = Object.assign( defaults, preferences );
