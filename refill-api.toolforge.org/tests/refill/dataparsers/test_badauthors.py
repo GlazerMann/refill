@@ -6,13 +6,19 @@ from refill.models import Citation
 
 class TestBadAuthors(unittest.TestCase):
     def test_bad_author_list_is_removed(self):
-        citation = Citation(authors=["Alice", "Bob 123"], editors=["Ed"])
+        citation = Citation()
+        citation.freezeOriginal()
+        citation.authors = ["Alice", "Bob 123"]
+        citation.editors = ["Ed"]
         BadAuthors().apply(citation)
-        self.assertEqual(citation.authors, [])
+        self.assertEqual(citation.authors, ["Alice"])
         self.assertEqual(citation.editors, ["Ed"])
 
     def test_bad_editor_list_is_removed(self):
-        citation = Citation(authors=["Alice"], editors=["Smith: Jane"])
+        citation = Citation()
+        citation.freezeOriginal()
+        citation.authors = ["Alice"]
+        citation.editors = ["Smith: Jane"]
         BadAuthors().apply(citation)
         self.assertEqual(citation.authors, ["Alice"])
         self.assertEqual(citation.editors, [])

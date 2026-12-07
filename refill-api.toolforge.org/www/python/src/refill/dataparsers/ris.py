@@ -1,48 +1,68 @@
+import re
+
 from ..models import Citation
 
 
 class RIS:
-    # https://en.wikipedia.org/wiki/RIS_(file_format)
     MAPPING = {
         "UR": "url",
         "TI": "title",
         "T1": "title",
         "T2": "journal",
         "DO": "doi",
-        "AU": "authors",
-        "ED": "editors",
-        "SP": "pagefrom",
-        "EP": "pageto",
         "VL": "volume",
         "IS": "issue",
         "DB": "via",
-        "PY": "year",
     }
 
-    def __init__(self):
-        pass
+    @staticmethod
+    def _author_key(name):
+        if isinstance(name, list):
+            return " ".join(part.strip() for part in name if part.strip()).casefold()
+        family, comma, given = name.partition(",")
+        canonical = f"{given.strip()} {family.strip()}" if comma else name
+        return " ".join(canonical.casefold().split())
 
     def apply(self, citation: Citation) -> Citation:
         if "ris" not in citation.raw:
             return citation
 
-        for line in citation.raw["ris"].split("\n"):
-            line = line.strip().split("-", 1)
-            if len(line) < 2:
+        names = {"AU": "authors", "ED": "editors"}
+        seen = {
+            tag: {self._author_key(name) for name in citation[field]}
+            for tag, field in names.items()
+        }
+        bounds = {"SP": "", "EP": ""}
+        for line in citation.raw["ris"].splitlines():
+            match = re.match(r"^\s*([A-Z][A-Z0-9])\s+-\s*(.*)$", line)
+            if not match:
                 continue
-
-            tag = line[0].strip()
-            value = line[1].strip()
+            tag, value = match[1], match[2].strip()
             if tag == "ER":
                 break
+            if not value:
+                continue
+            if tag in names:
+                field = names[tag]
+                key = self._author_key(value)
+                if key not in seen[tag] and not citation.isOriginal(field):
+                    citation[field].append(value)
+                    seen[tag].add(key)
+            elif tag in bounds:
+                bounds[tag] = value
+            elif tag == "PY":
+                year = re.match(r"^([0-9]{4})(?=$|[/-])", value)
+                if year and not citation.isOriginal("year"):
+                    citation.year = int(year[1])
+            elif tag in self.MAPPING:
+                field = self.MAPPING[tag]
+                if not citation.isOriginal(field):
+                    citation[field] = value
 
-            if tag in RIS.MAPPING:
-                field = RIS.MAPPING[tag]
-                if field == "editors":
-                    citation.editors.append(value)
-                elif field == "authors":
-                    citation.authors.append(value)
-                else:
-                    citation[RIS.MAPPING[tag]] = value
-
+        if not citation.isOriginal("pages"):
+            start, end = bounds["SP"], bounds["EP"]
+            if start and end and start != end:
+                citation.pages = f"{start}-{end}"
+            elif start or end:
+                citation.pages = start or end
         return citation

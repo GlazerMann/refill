@@ -25,3 +25,15 @@ class TestRIS(unittest.TestCase):
     def test_absent_ris_is_ignored(self):
         citation = Citation()
         self.assertIs(RIS().apply(citation), citation)
+
+    def test_full_date_alphanumeric_range_and_duplicate_author(self):
+        citation = Citation()
+        citation.freezeOriginal()
+        citation.authors = [["Jane", "Smith"]]
+        citation.raw[
+            "ris"
+        ] = "AU  - Smith, Jane\nSP  - S15\nEP  - S21\nPY  - 2013/10/17/"
+        RIS().apply(citation)
+        self.assertEqual(citation.authors, [["Jane", "Smith"]])
+        self.assertEqual(citation.pages, "S15-S21")
+        self.assertEqual(citation.year, 2013)

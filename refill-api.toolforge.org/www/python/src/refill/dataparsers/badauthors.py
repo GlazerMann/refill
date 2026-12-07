@@ -1,20 +1,22 @@
-import string
+import re
 
 from ..models import Citation
 
 
 class BadAuthors:
-    def __init__(self):
-        pass
-
     def apply(self, citation: Citation) -> Citation:
-        if self._checkList(citation.authors):
-            del citation.authors
-        if self._checkList(citation.editors):
-            del citation.editors
+        for field in ("authors", "editors"):
+            if not citation.isOriginal(field):
+                citation[field] = [
+                    name for name in citation[field] if self._valid(name)
+                ]
+        return citation
 
-    def _checkList(self, l):  # noqa: E741
-        for name in l:
-            if len([c for c in name if c in "|:" + string.digits]):
-                return True
-        return False
+    @staticmethod
+    def _valid(name):
+        parts = name if isinstance(name, list) else [name]
+        if not parts or any(not isinstance(part, str) for part in parts):
+            return False
+        return any(part.strip() for part in parts) and not any(
+            re.search(r"[|:0-9]", part) for part in parts
+        )
