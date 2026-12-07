@@ -85,6 +85,12 @@ module.exports = {
 };
 
 if ( process.env.NODE_ENV === 'production' ) {
+	module.exports.cache = {
+		type: 'filesystem',
+		buildDependencies: {
+			config: [ __filename, require.resolve( './config.production.js' ) ]
+		}
+	};
 	module.exports.devtool = 'source-map';
 	// http://vue-loader.vuejs.org/en/workflow/production.html
 	module.exports.plugins = ( module.exports.plugins || [] ).concat( [

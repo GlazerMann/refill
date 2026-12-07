@@ -40,6 +40,8 @@ npm run deploy
 
 The deployment prompts for the SSH key passphrase first, then builds using the existing installed dependencies. To run `npm install` before building, use `npm run deploy -- --npm-install`.
 
+Production builds cache webpack results in `node_modules/.cache/webpack`, so later builds can reuse unchanged work. The first build after a cache invalidation may take longer.
+
 You may need to hard refresh your browser (Ctrl+F5) when visiting the front end right after a deploy.
 
 #### Or do it manually...
