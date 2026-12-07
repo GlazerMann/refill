@@ -28,6 +28,10 @@ See [refill.toolforge.org/README.md](refill.toolforge.org/README.md)
 
 See [refill-api.toolforge.org/README.md](refill-api.toolforge.org/README.md)
 
+## Deploy both
+
+Run `node deployAll.js` from the repository root to deploy the backend first and then the frontend. Each script prompts for its SSH key passphrase; if either fails, deployment stops. Configure credentials for both scripts as described in their READMEs. To use deployment options, run the individual scripts instead.
+
 ## Docker
 
 Run `docker compose up --build --wait` from the repository root to start the frontend at http://localhost:8087/ and the backend at http://localhost:5000/. The stack uses Python 3.13, a Celery worker, and Redis 6.0. It needs internet access to fetch wiki pages and citation metadata. Ports are bound to localhost; this setup is intended for local development and testing, not production. It does not hot reload, so needs to be rebuilt if any files change.
