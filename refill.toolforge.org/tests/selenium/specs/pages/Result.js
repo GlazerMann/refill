@@ -1,25 +1,29 @@
-describe( 'Result diff localization', () => {
-	it( 'renders the translated no-difference message as text', async () => {
-		const inputWikitext = '<ref>Example</ref>';
-		const stream = await browser.mock( '**/statusStream/fixWikipage/*' );
-		stream.respond( [
-			{
-				state: 'SUCCESS',
-				info: {
-					changes: [],
-					errors: [],
-					origWikicode: inputWikitext,
-					wikicode: inputWikitext,
-					markedWikicode: inputWikitext,
-					transforms: {}
-				}
-			},
-			{ flag: 'END' }
-		], {
-			fetchResponse: false,
-			headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }
-		} );
+async function mockResult() {
+	const inputWikitext = '<ref>Example</ref>';
+	const stream = await browser.mock( '**/statusStream/fixWikipage/*' );
+	stream.respond( [
+		{
+			state: 'SUCCESS',
+			info: {
+				changes: [],
+				errors: [],
+				origWikicode: inputWikitext,
+				wikicode: inputWikitext,
+				markedWikicode: inputWikitext,
+				transforms: {}
+			}
+		},
+		{ flag: 'END' }
+	], {
+		fetchResponse: false,
+		headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }
+	} );
+	return stream;
+}
 
+describe( 'Result page', () => {
+	it( 'renders the translated no-difference message as text', async () => {
+		const stream = await mockResult();
 		try {
 			await browser.url( '/' );
 			await browser.execute( () => {

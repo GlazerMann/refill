@@ -68,6 +68,7 @@
 			<v-textarea
 				id="result-wikicode"
 				v-model="wikicode"
+				rows="10"
 				variant="outlined"
 			/>
 
