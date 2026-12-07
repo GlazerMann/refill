@@ -3,7 +3,7 @@ import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from refill.dataparsers import Download
 from refill.models import Citation
@@ -51,6 +51,23 @@ class TestDownload(unittest.TestCase):
         self.assertIs(citation.raw["downloaded"], get.return_value)
         self.assertEqual(citation.raw["soup"].title.string, "Hello")
         get.assert_called_once_with(citation.url, stream=True)
+
+    @patch("refill.dataparsers.download.BeautifulSoup")
+    @patch("refill.dataparsers.download.session.get")
+    def test_uses_pdf_response_headers_without_reading_the_body(self, get, parse_html):
+        response = Mock(
+            status_code=200,
+            url="https://example.org/report.pdf",
+            headers={"Content-Type": "Application/PDF; charset=binary"},
+        )
+        get.return_value = response
+        citation = Citation(url="https://example.org/report")
+        Download().apply(citation)
+        self.assertEqual(citation.raw["pdf_urls"], (citation.url, response.url))
+        self.assertIs(citation.raw["downloaded"], response)
+        response.close.assert_called_once()
+        response.raw.read.assert_not_called()
+        parse_html.assert_not_called()
 
     @patch("refill.dataparsers.download.MAX_DOWNLOAD_BYTES", 10)
     @patch("refill.dataparsers.download.session.get")

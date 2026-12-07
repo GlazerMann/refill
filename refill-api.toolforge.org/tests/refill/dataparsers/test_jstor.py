@@ -10,13 +10,12 @@ from ._helpers import parsed_citation
 class TestJSTOR(unittest.TestCase):
     @patch("refill.dataparsers.jstor.session.get")
     def test_stable_url_fetches_ris_and_sets_derived_type(self, get):
-        get.return_value = SimpleNamespace(status_code=200, text="RIS")
+        get.return_value = SimpleNamespace(status_code=200, headers={}, content=b"RIS")
         citation = parsed_citation("https://www.jstor.org/stable/123")
         JSTOR().apply(citation)
         get.assert_called_once_with("https://www.jstor.org/citation/ris/123")
         self.assertEqual(citation.raw["ris"], "RIS")
         self.assertEqual(citation.type, "journalArticle")
-        self.assertEqual(get.return_value.encoding, "utf-8")
 
     @patch("refill.dataparsers.jstor.session.get")
     def test_original_type_is_preserved(self, get):

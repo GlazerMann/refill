@@ -28,9 +28,17 @@ class TestParser(unittest.TestCase):
         self.assertEqual(citation.archiveurl, "https://archive.org/a")
         self.assertEqual(citation.archivedate, date(2000, 1, 1))
 
+    def test_accepts_bare_url_pdf_annotation(self):
+        citation = Parser.parse(
+            "https://example.org/file.pdf {{Bare URL PDF|date=October 2026}}"
+        )
+        self.assertEqual(citation.url, "https://example.org/file.pdf")
+
     def test_rejects_annotations_and_multiple_sources(self):
         for text in (
             "[https://example.org/a One] {{Subscription required}}",
+            "https://example.org/file.pdf {{Bare URL PDF|unknown=keep me}}",
+            "https://example.org/file.pdf {{Bare URL PDF}}{{Bare URL PDF}}",
             "[https://example.org/a One] https://example.org/b",
             "{{Cite web|url=https://example.org/a}} {{Cite journal|doi=10.1234/test}}",
         ):

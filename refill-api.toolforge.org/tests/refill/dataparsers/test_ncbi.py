@@ -9,7 +9,9 @@ from refill.models import Citation
 class TestNCBI(unittest.TestCase):
     @patch("refill.dataparsers.ncbi.session.get")
     def test_original_pmid_takes_precedence(self, get):
-        get.return_value = SimpleNamespace(status_code=200, text="RIS data")
+        get.return_value = SimpleNamespace(
+            status_code=200, headers={}, content=b"RIS data"
+        )
         citation = Citation(pmid="123", pmc="PMC456")
         NCBI().apply(citation)
         get.assert_called_once_with(
@@ -20,7 +22,7 @@ class TestNCBI(unittest.TestCase):
 
     @patch("refill.dataparsers.ncbi.session.get")
     def test_original_pmc_is_requested(self, get):
-        get.return_value = SimpleNamespace(status_code=200, text="RIS")
+        get.return_value = SimpleNamespace(status_code=200, headers={}, content=b"RIS")
         citation = Citation(pmc="PMC456")
         NCBI().apply(citation)
         self.assertEqual(get.call_args[0][0], NCBI.ENDPOINT + "/pmc")

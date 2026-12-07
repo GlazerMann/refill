@@ -225,6 +225,19 @@ class Citoid:
 
         action = Citoid.ENDPOINT + "/mediawiki/" + quote_plus(citation.url)
         response = session.get(action)
+        if response.status_code == 415:
+            try:
+                details = response.json()
+            except ValueError:
+                return citation
+            if (
+                isinstance(details, dict)
+                and details.get("contentType") == "application/pdf"
+            ):
+                citation.raw["pdf_urls"] = (
+                    *citation.raw.get("pdf_urls", ()),
+                    citation.url,
+                )
         if response.status_code != 200:
             return citation
         try:
