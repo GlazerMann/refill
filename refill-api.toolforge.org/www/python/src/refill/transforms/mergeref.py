@@ -1,115 +1,140 @@
+import re
+from collections import defaultdict
+
 from ..utils import Utils
 from .transform import Transform
+
+REVIEW_MARKER = re.compile(r"RFL[ce]\d+LFR")
+TEMPLATE_REF_PARAM = re.compile(r"(?:[1-9]|(?:name|n)[1-9]?)")
 
 
 class MergeRef(Transform):
     def __init__(self, ctx=None):
         super().__init__(ctx)
-        self.suffix = 0
+
+    @staticmethod
+    def _attribute(tag, attribute):
+        if tag.has(attribute):
+            return str(tag.get(attribute).value).strip()
+        return ""
+
+    @staticmethod
+    def _set_name(tag, name):
+        if tag.has("name"):
+            tag.get("name").value = name
+        else:
+            tag.add("name", name)
+
+    @staticmethod
+    def _generate_name(existing):
+        name = "auto"
+        suffix = 0
+        while name in existing:
+            suffix += 1
+            name = f"auto{suffix}"
+        return name
 
     def apply(self, wikicode):
-        collection = []
-
         self._ctx.reportProgress("SCANNING", 0, {})
+        groups = defaultdict(list)
         for tag in wikicode.ifilter_tags():
-            if tag.tag != "ref":  # or tag.self_closing:
-                continue
+            if str(tag.tag).lower() == "ref":
+                groups[self._attribute(tag, "group")].append(tag)
 
-            name = self._getName(tag)
-            contents = Utils.unmarkWikicode(str(tag.contents))
-            collection.append((name, contents, tag))
+        template_uses = defaultdict(set)
+        for template in wikicode.ifilter_templates():
+            if not template.name.matches(("R", "Template:R")):
+                continue
+            # Group aliases are equivalent. If several are present, reserve
+            # the names in every candidate group rather than guessing priority.
+            ref_groups = {
+                str(template.get(key).value).strip()
+                for key in ("group", "grp", "g")
+                if template.has(key)
+            } or {""}
+            names = {
+                str(param.value).strip()
+                for param in template.params
+                if TEMPLATE_REF_PARAM.fullmatch(str(param.name).strip())
+            } - {""}
+            for group in ref_groups:
+                template_uses[group].update(names)
 
         self._ctx.reportProgress("MERGING", 0, {})
-        uniqueNames = set([e[0] for e in collection if e[0]])
-        uniqueContents = set([e[1] for e in collection if e[1]])
-        allNames = uniqueNames.copy()
-
-        for name in uniqueNames:
-            # Maybe some distinct references are sharing the same name
-            # Let's pick a Rightful Owner (tm) for the name
-            chosenContents = next(
-                iter(
-                    [
-                        e[1]
-                        for e in sorted(collection, key=lambda e: len(e[1]))
-                        if e[0] == name and e[1]
-                    ]
-                )
-            )
-            otherTags = [
-                e[2]
-                for e in collection
-                if e[1] != chosenContents and e[0] == name and e[1]
-            ]
-            for tag in otherTags:
-                self._removeName(tag)
-
-        for contents in uniqueContents:
-            # Maybe some identical references have different names
-            # Let's pick a name
-            tags = [e[2] for e in collection if e[1] == contents]
-
-            if len(tags) == 1:
-                continue
-
-            names = sorted(self._getNames(tags), key=len)
-
-            if not names:
-                name = self._generateName(allNames)
-                allNames.add(name)
-            else:
-                name = names[0]
-
-            changed = []
-            first = True
-            for tag in tags:
-                if first:
-                    first = False
-                else:
-                    tag.self_closing = True
-
-                old_name = self._getName(tag)
-                self._setName(tag, name)
-                if old_name != name and old_name is not False:
-                    changed.append(old_name)
-
-            all_tags = [e[2] for e in collection]
-            for tag in all_tags:
-                if self._getName(tag) in changed:
-                    self._setName(tag, name)
-
+        for group, tags in groups.items():
+            self._merge_group(wikicode, tags, template_uses[group])
         self._ctx.reportProgress("SUCCESS", 1, {})
         return wikicode
 
-    def _getName(self, tag):
-        if tag.has("name"):
-            return str(tag.get("name").value)
-
-        return False
-
-    def _getNames(self, tags):
-        result = set()
-
+    def _merge_group(self, wikicode, tags, template_uses):
+        definitions = defaultdict(list)
+        uses = defaultdict(list)
+        reserved = set(template_uses)
+        special = set(template_uses)
         for tag in tags:
-            name = self._getName(tag)
+            name = self._attribute(tag, "name")
             if name:
-                result.add(name)
+                reserved.add(name)
+            unsupported = [
+                str(attr.name).strip().lower()
+                for attr in tag.attributes
+                if str(attr.name).strip().lower() not in {"name", "group"}
+            ]
+            if unsupported:
+                if name:
+                    special.add(name)
+                for attr in ("follow", "extends"):
+                    target = self._attribute(tag, attr)
+                    if target:
+                        special.add(target)
+                continue
+            contents = Utils.unmarkWikicode(str(tag.contents))
+            if not tag.self_closing and contents:
+                definitions[name].append((contents, tag))
+            elif name:
+                uses[name].append(tag)
 
-        return result
+        same_content = defaultdict(list)
+        for name, entries in definitions.items():
+            if name in special:
+                continue
+            existing_contents = {contents for contents, _ in entries}
+            if name and len(existing_contents) > 1:
+                # A named reuse is ambiguous when definitions disagree. Preserve
+                # the entire name in that case instead of retargeting reuses.
+                if uses[name]:
+                    continue
+                chosen = min(
+                    existing_contents, key=lambda contents: (len(contents), contents)
+                )
+                for contents, tag in entries:
+                    if contents != chosen:
+                        tag.remove("name")
+                    same_content[contents].append(tag)
+            else:
+                for contents, tag in entries:
+                    same_content[contents].append(tag)
 
-    def _removeName(self, tag):
-        if tag.has("name"):
-            tag.remove("name")
-
-    def _setName(self, tag, name):
-        self._removeName(tag)
-        tag.add("name", name)
-
-    def _generateName(self, existing, prefix="auto"):
-        name = prefix
-
-        while name in existing:
-            self.suffix += 1
-            name = prefix + str(self.suffix)
-
-        return name
+        positions = {id(tag): index for index, tag in enumerate(tags)}
+        for duplicate_tags in same_content.values():
+            if len(duplicate_tags) < 2:
+                continue
+            duplicate_tags.sort(key=lambda tag: positions[id(tag)])
+            aliases = {self._attribute(tag, "name") for tag in duplicate_tags} - {""}
+            name = (
+                min(aliases, key=lambda alias: (len(alias), alias))
+                if aliases
+                else self._generate_name(reserved)
+            )
+            reserved.add(name)
+            for index, tag in enumerate(duplicate_tags):
+                self._set_name(tag, name)
+                if index:
+                    # Keep review buttons next to the original ref location.
+                    markers = REVIEW_MARKER.findall(str(tag.contents))
+                    if markers:
+                        wikicode.insert_before(tag, "".join(markers))
+                    tag.self_closing = True
+            for alias in aliases - {name}:
+                for tag in uses[alias]:
+                    self._set_name(tag, name)

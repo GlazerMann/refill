@@ -43,26 +43,12 @@ const vuetify = createVuetify( {
 app.use( vuetify );
 
 // == I18N ==
-import Banana from 'banana-i18n';
-const banana = new Banana( 'en' );
-
-const req = require.context( '../../messages', false, /\.json$/ );
-req.keys().forEach( ( key ) => {
-	banana.load( req( key ), key.replace( /\.[^/.]+$/, '' ).slice( 2 ) );
-} );
+import { msg } from './i18n';
 app.mixin( {
 	methods: {
-		msg( ...args ) {
-			return banana.i18n( ...args );
-		}
+		msg
 	}
 } );
-
-import Cookies from 'js-cookie';
-const ts = Cookies.get( 'TsIntuition_userlang' );
-if ( ts ) {
-	banana.setLocale( ts );
-}
 
 // == Routing ==
 import Index from './pages/Index.vue';

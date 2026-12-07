@@ -28,33 +28,53 @@ class Parser:
             content = mwparserfromhell.parse(content)
 
         citation = Citation()
+        found_source = False
+        found_archive = False
+        archive_title = ""
         for node in content.ifilter(recursive=False):
             if type(node) is ExternalLink:
+                if found_source:
+                    return False
+                found_source = True
                 citation.url = str(node.url)
                 if node.title:
                     citation.title = str(node.title)
             elif type(node) is Template:
                 tname = Utils.homogenizeTemplateName(str(node.name))
-                if tname.startswith("Cite"):
-                    if tname in Parser.TEMPLATE_TYPE_MAPPING:
-                        citation.type = Parser.TEMPLATE_TYPE_MAPPING[tname]
+                if tname in Parser.TEMPLATE_TYPE_MAPPING:
+                    if found_source:
+                        return False
+                    found_source = True
+                    citation.type = Parser.TEMPLATE_TYPE_MAPPING[tname]
 
-                    for param in node.params:
-                        pname = str(param.name)
+                    names = [str(param.name).strip() for param in node.params]
+                    if len(names) != len(set(names)):
+                        return False
+                    for param, pname in zip(node.params, names):
                         if pname in Parser.TEMPLATE_FIELD_MAPPING:
                             citation[Parser.TEMPLATE_FIELD_MAPPING[pname]] = str(
-                                node.get(pname).value
+                                param.value
                             )
                         else:
                             # Do not touch citations with unparsable data
                             return False
                 elif tname == "Webarchive":
+                    names = [str(param.name).strip() for param in node.params]
+                    if (
+                        found_archive
+                        or len(names) != len(set(names))
+                        or set(names) - {"url", "date", "title"}
+                    ):
+                        return False
+                    found_archive = True
                     if node.has("url"):
                         citation.archiveurl = str(node.get("url").value)
                     if node.has("date"):
                         citation.archivedate = str(node.get("date").value)
                     if node.has("title"):
-                        citation.title = str(node.get("title").value)
+                        archive_title = str(node.get("title").value)
+                else:
+                    return False
             elif type(node) is Text:
                 if str(node).strip():
                     # Non-empty text node
@@ -63,6 +83,8 @@ class Parser:
                 # Do not touch citations with unparsable data
                 return False
 
+        if archive_title and not citation.title:
+            citation.title = archive_title
         if citation.isLocatable():
             return citation
         return False
