@@ -73,7 +73,8 @@ class Citation:
                 del self.pageto
 
     def __getattr__(self, field: str):
-        self.__assertValidField(field)
+        if field not in Citation.FIELDS:
+            raise AttributeError(field)
 
         if field == "pages":
             start, end = self._data["pagefrom"], self._data["pageto"]
@@ -88,6 +89,7 @@ class Citation:
         self.__setattr__(field, value)
 
     def __getitem__(self, field: str):
+        self.__assertValidField(field)
         return self.__getattr__(field)
 
     def __delattr__(self, field: str):

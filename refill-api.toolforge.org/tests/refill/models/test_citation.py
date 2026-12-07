@@ -69,8 +69,9 @@ class TestCitation(unittest.TestCase):
             dict(list(citation)), {"type": "webpage", "doi": "10.1/example"}
         )
 
-    def test_direct_dict_conversion_raises(self):
+    def test_direct_dict_conversion_and_unknown_attributes(self):
         citation = Citation(doi="10.1/example")
-        # TODO: Expected dict(citation) to work, but it raises NameError for "keys"; investigate and fix?
-        with self.assertRaisesRegex(NameError, "Invalid field: keys"):
-            dict(citation)
+        self.assertEqual(dict(citation), {"type": "webpage", "doi": "10.1/example"})
+        self.assertFalse(hasattr(citation, "absent"))
+        with self.assertRaisesRegex(NameError, "Invalid field: absent"):
+            citation["absent"]
