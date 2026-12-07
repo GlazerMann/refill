@@ -11,7 +11,13 @@ class TestUtils(unittest.TestCase):
         self.assertEqual(Utils.unprotectMarkers(protected, "unique"), "old RFLc2LFR")
 
     def test_english_date_formats(self):
-        value = date(2001, 2, 3)
+        class StrictDate(date):
+            def strftime(self, fmt):
+                if "%=" in fmt:
+                    raise ValueError("Unsupported platform-specific date directive")
+                return super().strftime(fmt)
+
+        value = StrictDate(2001, 2, 3)
         self.assertEqual(Utils.formatDate(value, "en", "mdy"), "February 3, 2001")
         self.assertEqual(Utils.formatDate(value, "en", "dmy"), "3 February 2001")
         self.assertEqual(Utils.formatDate(value, "en", "numeric"), "2001-02-03")
