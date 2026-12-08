@@ -62,16 +62,24 @@ describe( 'Results page with a citation that was expanded (green pencil icon)', 
 
 	it( "make sure there's a target URL", async () => {
 		// this is a regression test. the absence of a target URL will cause the "Preview / Save" button to be gray and disabled
-		$( '#show-task-info-btn' ).click();
+		const taskInfo = await $( '#show-task-info-btn' );
+		await taskInfo.waitForDisplayed();
+		await browser.execute( ( element ) => element.focus(), taskInfo );
+		await browser.keys( 'Enter' );
+		await expect( taskInfo ).toHaveAttribute( 'aria-expanded', 'true' );
 		const targetUrl = await $( '#target-url' );
 		await targetUrl.waitForExist();
 		await expect( targetUrl ).toHaveText( expect.stringContaining( 'http' ) );
 	} );
 
-	it( 'clicking the pencil icon opens ChangeDetails.vue modal', async () => {
+	it( 'pressing Enter on the pencil icon opens ChangeDetails.vue modal', async () => {
 		const pencilIcon = await $( '.wikEdRefillChange' );
 		await pencilIcon.waitForExist();
-		await pencilIcon.click();
+		await expect( pencilIcon ).toHaveAttribute( 'aria-label', 'Review citation change #0' );
+		await expect( pencilIcon ).not.toHaveAttribute( 'title' );
+		await browser.execute( ( element ) => element.focus(), pencilIcon );
+		await expect( pencilIcon ).toBeFocused();
+		await browser.keys( 'Enter' );
 
 		const modal = await $( '#change-details' );
 		await modal.waitForExist();
@@ -87,11 +95,15 @@ describe( 'Results page with a citation that couldn\'t be expanded (red pencil i
 		await submitWikicode( '<ref>https://example.invalid/nope</ref>' );
 	} );
 
-	it( 'clicking the red pencil icon opens ErrorDetails.vue modal', async () => {
+	it( 'pressing Space on the red pencil icon opens ErrorDetails.vue modal', async () => {
 		// the pencil only appears once the API has responded
 		const pencilIcon = await $( '.wikEdRefillError' );
 		await pencilIcon.waitForExist( { timeout: 120000 } );
-		await pencilIcon.click();
+		await expect( pencilIcon ).toHaveAttribute( 'aria-label', 'Review citation error #0' );
+		await expect( pencilIcon ).not.toHaveAttribute( 'title' );
+		await browser.execute( ( element ) => element.focus(), pencilIcon );
+		await expect( pencilIcon ).toBeFocused();
+		await browser.keys( 'Space' );
 
 		const modal = await $( '#error-details' );
 		await modal.waitForExist();

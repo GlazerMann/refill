@@ -50,6 +50,7 @@
 
 								<v-btn
 									id="submit-btn"
+									:aria-label="msg( 'fixwikipage-submit' )"
 									:loading="submitting"
 									size="large"
 									variant="outlined"

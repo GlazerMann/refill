@@ -95,13 +95,16 @@
 					</v-btn>
 					<v-btn
 						id="show-task-info-btn"
+						:aria-label="msg( 'taskinfo' )"
+						:aria-expanded="showTaskInfo"
+						aria-controls="result-task-info"
 						icon
 						@click="showTaskInfo = !showTaskInfo">
 						<v-icon>keyboard_arrow_down</v-icon>
 					</v-btn>
 				</v-card-actions>
 				<v-slide-y-transition>
-					<v-card-text v-show="showTaskInfo">
+					<v-card-text v-show="showTaskInfo" id="result-task-info">
 						<h2>{{ msg( 'taskinfo' ) }}</h2>
 						<ul>
 							<li>{{ msg( 'taskinfo-name' ) }}: {{ taskName }}</li>
@@ -309,6 +312,8 @@ export default {
 			if ( this.hasDiff ) {
 				const wdiff = new WikEdDiff();
 				wdiff.config.msg[ 'wiked-diff-empty' ] = this.msg( 'result-no-difference' );
+				wdiff.config.msg.refillChange = ( number ) => this.msg( 'diff-review-change', number );
+				wdiff.config.msg.refillError = ( number ) => this.msg( 'diff-review-error', number );
 				this.diff = wdiff.diff( this.origWikicode, this.markedWikicode );
 			}
 
