@@ -5,6 +5,7 @@ from celery.exceptions import Ignore
 from celery.utils.log import get_task_logger
 
 from .models import Context
+from .taskstatus import TrackedPageTask
 from .transforms import FillExternal, FillRef, MergeRef
 from .utils.useragent import PYWIKIBOT_USER_AGENT_FORMAT
 
@@ -21,7 +22,7 @@ app = Celery("tasks")
 app.config_from_envvar("CELERY_CONFIG_MODULE")
 
 
-@app.task(bind=True)
+@app.task(bind=True, base=TrackedPageTask)
 def fixWikipage(
     self,
     page: str,
@@ -60,3 +61,6 @@ def revoke(self):
 
 
 TASK_MAPPING = {"fixWikipage": fixWikipage, "fail": fail, "revoke": revoke}
+
+# Keep page content in the result backend and out of the Celery log line.
+fixWikipage.resultrepr_maxsize = 1

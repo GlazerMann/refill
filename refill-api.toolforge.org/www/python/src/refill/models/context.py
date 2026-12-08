@@ -8,6 +8,7 @@ import celery.utils.log
 import mwparserfromhell
 
 from ..utils import Utils
+from ..utils.workload import check_text_size, check_work_items
 
 
 class Context:
@@ -59,9 +60,11 @@ class Context:
 
     def applyTransforms(self, wikicode: str):
         """Apply scheduled transforms on the wikicode"""
+        check_text_size(wikicode)
         self.wikicode = mwparserfromhell.parse(
             Utils.protectMarkers(wikicode, self.uuid)
         )
+        check_work_items(self.wikicode)
         self.origWikicode = wikicode
         for index, transform in enumerate(self.transforms):
             self.currentTransform = transform
