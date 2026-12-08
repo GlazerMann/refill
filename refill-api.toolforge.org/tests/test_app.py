@@ -7,6 +7,16 @@ from celery import Celery
 from pywikibot.exceptions import IsRedirectPageError, NoPageError
 
 
+def result_with(state, info):
+    result = SimpleNamespace(state=state, info=info, id="id", backend=Mock())
+    result.backend.get_task_meta.side_effect = lambda _: {
+        "status": result.state,
+        "result": result.info,
+        "task_id": result.id,
+    }
+    return result
+
+
 class TestAPI(unittest.TestCase):
     def setUp(self):
         self.client = backend.app.test_client()
@@ -23,9 +33,7 @@ class TestAPI(unittest.TestCase):
             response.json["statusStreamUrl"], "/statusStream/fixWikipage/task-123"
         )
         task = Mock()
-        task.AsyncResult.return_value = SimpleNamespace(
-            state="SUCCESS", info={"result": "done"}
-        )
+        task.AsyncResult.return_value = result_with("SUCCESS", {"result": "done"})
         with patch.dict(backend.TASK_MAPPING, {"fixWikipage": task}):
             status = self.client.get(response.json["statusUrl"])
             stream = self.client.get(response.json["statusStreamUrl"])
@@ -81,9 +89,7 @@ class TestAPI(unittest.TestCase):
 
     def test_status_returns_state_and_metadata(self):
         task = Mock()
-        task.AsyncResult.return_value = SimpleNamespace(
-            state="SUCCESS", info={"result": "done"}
-        )
+        task.AsyncResult.return_value = result_with("SUCCESS", {"result": "done"})
         with patch.dict(backend.TASK_MAPPING, {"test": task}):
             response = self.client.get("/status/test/id")
         self.assertEqual(response.status_code, 200)
@@ -94,9 +100,7 @@ class TestAPI(unittest.TestCase):
 
     def test_status_stream_terminates_after_success(self):
         task = Mock()
-        task.AsyncResult.return_value = SimpleNamespace(
-            state="SUCCESS", info={"result": "done"}
-        )
+        task.AsyncResult.return_value = result_with("SUCCESS", {"result": "done"})
         with patch.dict(backend.TASK_MAPPING, {"test": task}):
             response = self.client.get("/statusStream/test/id")
             self.assertEqual(
@@ -116,9 +120,7 @@ class TestAPI(unittest.TestCase):
         for error, code, error_type in cases:
             with self.subTest(code=code):
                 task = Mock()
-                task.AsyncResult.return_value = SimpleNamespace(
-                    state="FAILURE", info=error
-                )
+                task.AsyncResult.return_value = result_with("FAILURE", error)
                 expected = {
                     "state": "FAILURE",
                     "info": {"error": {"code": code, "type": error_type}},
@@ -138,7 +140,7 @@ class TestAPI(unittest.TestCase):
 
     def test_failure_without_exception_details_remains_serializable(self):
         task = Mock()
-        task.AsyncResult.return_value = SimpleNamespace(state="FAILURE", info=None)
+        task.AsyncResult.return_value = result_with("FAILURE", None)
         with patch.dict(backend.TASK_MAPPING, {"test": task}):
             self.assertEqual(
                 self.client.get("/status/test/id").json,
@@ -165,9 +167,8 @@ class TestAPI(unittest.TestCase):
 
     def test_status_stream_sends_original_page_only_once(self):
         task = Mock()
-        result = SimpleNamespace(
-            state="PROGRESS",
-            info={"origWikicode": "original", "wikipage": {"page": "Example"}},
+        result = result_with(
+            "PROGRESS", {"origWikicode": "original", "wikipage": {"page": "Example"}}
         )
         task.AsyncResult.return_value = result
 
@@ -195,7 +196,54 @@ class TestAPI(unittest.TestCase):
 
     def test_missing_task_result_is_404(self):
         task = Mock()
-        task.AsyncResult.return_value = None
+        memory = Celery("test", backend="cache+memory://")
+        task.AsyncResult.side_effect = memory.AsyncResult
         with patch.dict(backend.TASK_MAPPING, {"test": task}):
             self.assertEqual(self.client.get("/status/test/id").status_code, 404)
             self.assertEqual(self.client.get("/statusStream/test/id").status_code, 404)
+
+    def test_task_removed_during_stream_has_a_distinct_terminal_error(self):
+        memory = Celery("test", backend="cache+memory://", set_as_current=False)
+        task = Mock()
+        task.AsyncResult.side_effect = memory.AsyncResult
+        task_id = "removed-during-stream"
+        memory.backend.store_result(task_id, None, "PENDING")
+
+        with (
+            patch.dict(backend.TASK_MAPPING, {"test": task}),
+            patch(
+                "app.time.sleep", side_effect=lambda _: memory.backend.forget(task_id)
+            ),
+        ):
+            status_url = "/status/test/" + task_id
+            stream_url = "/statusStream/test/" + task_id
+            response = self.client.get(stream_url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                response.json,
+                [
+                    {"state": "PENDING", "info": {}},
+                    {
+                        "state": "FAILURE",
+                        "info": {"error": {"code": "task-unavailable"}},
+                    },
+                    {"flag": "END"},
+                ],
+            )
+            self.assertEqual(self.client.get(status_url).status_code, 404)
+            self.assertEqual(self.client.get(stream_url).status_code, 404)
+
+    def test_registered_pending_job_is_distinct_from_unknown_id(self):
+        memory = Celery("test", backend="cache+memory://")
+        memory.backend.store_result("registered", None, "PENDING")
+        task = Mock()
+        task.AsyncResult.side_effect = memory.AsyncResult
+        with patch.dict(backend.TASK_MAPPING, {"test": task}), patch("app.time.sleep"):
+            self.assertEqual(
+                self.client.get("/status/test/registered").json["state"], "PENDING"
+            )
+            stream = self.client.get("/statusStream/test/registered")
+            self.assertEqual(stream.json[0]["state"], "PENDING")
+            self.assertEqual(
+                self.client.get("/status/test/unregistered").status_code, 404
+            )

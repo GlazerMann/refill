@@ -6,6 +6,7 @@ from flask import Flask, Response, abort, request, url_for  # noqa: F401
 from flask_cors import CORS
 from flask_restx import Api, Resource, fields
 from pywikibot.exceptions import IsRedirectPageError, NoPageError
+from refill import taskstatus
 from refill.tasks import TASK_MAPPING, fixWikipage
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -223,15 +224,11 @@ class Status(Resource):
             abort(400)
 
         result = TASK_MAPPING[taskName].AsyncResult(taskId)
-        # TODO: possible bug. AsyncResult is always truthy, so the abort(404) below is unreachable and unknown task IDs report PENDING. investigate and fix?
-        if result:
-            state = result.state
-            return {
-                "state": state,
-                "info": task_info(state, result.info),
-            }
-
-        abort(404)
+        snapshot = taskstatus.task_snapshot(result)
+        if snapshot is None:
+            abort(404)
+        state, info = snapshot
+        return {"state": state, "info": task_info(state, info)}
 
 
 @api.route("/statusStream/<string:taskName>/<string:taskId>", methods=["get"])
@@ -254,43 +251,43 @@ class StatusStream(Resource):
             abort(400)
 
         result = TASK_MAPPING[taskName].AsyncResult(taskId)
-        # TODO: possible bug. AsyncResult is always truthy, so the abort(404) below is unreachable and unknown task IDs report PENDING. investigate and fix?
-        if result:
+        initial = taskstatus.task_snapshot(result)
+        if initial is None:
+            abort(404)
 
-            def generate():
-                yield "["
-                countdown = 20
-                sendOnce = ["origWikicode", "wikipage"]
-                sentOnce = []
-
-                while countdown:
-                    state = result.state
-                    info = task_info(state, result.info)
-                    if not isinstance(info, dict):
-                        info = {}
-
-                    for field in sentOnce:
+        def generate():
+            yield "["
+            snapshot = initial
+            sent_once = set()
+            for _ in range(20):
+                if snapshot is None:
+                    yield json.dumps(
+                        {
+                            "state": "FAILURE",
+                            "info": {"error": {"code": "task-unavailable"}},
+                        }
+                    ) + ","
+                    break
+                state, raw_info = snapshot
+                info = task_info(state, raw_info)
+                if not isinstance(info, dict):
+                    info = {}
+                for field in ("origWikicode", "wikipage"):
+                    if field in sent_once:
                         info.pop(field, None)
+                    elif field in info and info[field] is not None:
+                        sent_once.add(field)
 
-                    for field in info.keys():
-                        if field in sendOnce:
-                            sendOnce.remove(field)
-                            sentOnce.append(field)
+                yield json.dumps({"state": state, "info": info}) + ","
+                if state in {"SUCCESS", "FAILURE", "REVOKED"}:
+                    break
+                time.sleep(1)
+                snapshot = taskstatus.task_snapshot(result)
 
-                    yield json.dumps({"state": state, "info": info}) + ","
+            yield '{"flag": "END"}]'
 
-                    if state in ["SUCCESS", "FAILURE", "REVOKED"]:
-                        break
-
-                    time.sleep(1)
-                    countdown -= 1
-
-                yield '{"flag": "END"}]'
-
-            return Response(
-                generate(),
-                content_type="application/json",
-                headers={"X-Accel-Buffering": "no"},
-            )
-
-        abort(404)
+        return Response(
+            generate(),
+            content_type="application/json",
+            headers={"X-Accel-Buffering": "no"},
+        )
