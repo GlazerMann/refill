@@ -202,16 +202,20 @@ export default {
   font-weight: normal;
 }
 .wikipage-form {
-  display: flex;
-
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, 0.25fr) minmax(8rem, 0.45fr) auto;
+  gap: 0.5rem;
+}
+@media (max-width: 599px) {
+  .wikipage-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .page {
-    flex: 6;
+    grid-column: 1 / -1;
   }
-  .code {
-    flex: 1;
-  }
-  .fam {
-    flex: 2;
+  #submit-btn {
+    grid-column: 1 / -1;
+    justify-self: end;
   }
 }
 </style>
