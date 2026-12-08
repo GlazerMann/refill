@@ -10,6 +10,7 @@ from ..dataparsers import DefaultChain
 from ..formatters import CiteTemplate
 from ..models import Citation  # noqa: F401
 from ..utils import NoTitleError, Parser
+from ..utils.archivepolicy import DeprecatedArchiveError, is_deprecated_archive
 from .transform import Transform
 
 # Upper bound for fetching every reference of a page
@@ -34,6 +35,19 @@ class FillRef(Transform):
         self._ctx.reportProgress("SCANNING", 0, {})
         for tag in tags:
             if tag.tag != "ref" or tag.self_closing or not tag.contents:
+                continue
+
+            # Check even references that Parser cannot safely rewrite, such as
+            # existing citation templates with archive-url or other parameters.
+            if any(
+                is_deprecated_archive(link.url)
+                for link in tag.contents.ifilter_external_links()
+            ):
+                errored = True
+                errorId = self._ctx.reportError(
+                    {"type": DeprecatedArchiveError.__name__}
+                )
+                tag.contents = "RFLe%dLFR" % errorId + str(tag.contents)
                 continue
 
             if "Retrieved" in tag.contents:

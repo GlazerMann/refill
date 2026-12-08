@@ -6,6 +6,7 @@
 	"error-transform-FillExternal": "This error occurred when the tool was completing a bare external link.",
 	"error-transform-FillRef": "This error occurred when the tool was completing a bare reference.",
 	"error-transform-MergeRef": "This error occurred when the tool was merging identical references.",
+	"error-type-DeprecatedArchiveError": "This reference uses a deprecated Archive.today link. Review or replace it manually.",
 	"error-type-HomepageRedirectError": "Redirected to homepage",
 	"error-type-NoTitleError": "No title found",
 	"error-type-unknown": "Unknown error",

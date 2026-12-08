@@ -12,6 +12,7 @@
 	"error-transform-FillExternal": "Description in the error details dialog when filling an external link caused an error.",
 	"error-transform-FillRef": "Description in the error details dialog when filling a reference caused an error.",
 	"error-transform-MergeRef": "Description in the error details dialog when merging identical references caused an error.",
+	"error-type-DeprecatedArchiveError": "Error shown when a citation contains or redirects to a deprecated Archive.today link.",
 	"error-type-HomepageRedirectError": "Error type shown when a citation URL redirected to a website's homepage.",
 	"error-type-NoTitleError": "Error type shown when a title could not be found for a citation.",
 	"error-type-unknown": "Error type shown when the specific error is unknown.",

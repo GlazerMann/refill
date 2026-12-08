@@ -12,6 +12,7 @@ from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 
+from .archivepolicy import reject_deprecated_archive
 from .useragent import USER_AGENT
 
 CONNECT_TIMEOUT = 5
@@ -121,6 +122,7 @@ class CitationHTTP:
                 raise CitationHTTPError("Citation URL must use HTTP or HTTPS")
             if parts.username is not None or parts.password is not None:
                 raise CitationHTTPError("Credentials are not allowed in citation URLs")
+            reject_deprecated_archive(request.url)
             response = self._adapter.send(
                 request,
                 stream=True,

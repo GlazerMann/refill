@@ -30,6 +30,37 @@ class TestFillRef(ContextTestCase):
             result = self.apply(FillRef(self.context), inputWikitext)
         self.assertEqual(Utils.unmarkWikicode(result), expectedWikitext)
 
+    def test_deprecated_archive_references_are_preserved_and_reported(self):
+        references = (
+            "https://archive.is/abc",
+            "[https://archive.ph/abc A title]",
+            "{{Cite web|url=https://example.org|title=A|archive-url=https://archive.md/abc}}",
+            "[https://example.org A] {{Webarchive|url=https://archive.vn/abc}}",
+        )
+        for reference in references:
+            with self.subTest(reference=reference):
+                text = "{{bare URLs}} <ref>" + reference + "</ref>"
+                with patch("refill.utils.session.get") as get:
+                    result = self.apply(FillRef(self.context), text)
+                    get.assert_not_called()
+                self.assertEqual(Utils.unmarkWikicode(result), text)
+                self.assertIn("RFLe", result)
+                self.assertEqual(
+                    self.context.errors[-1]["type"], "DeprecatedArchiveError"
+                )
+
+    def test_deprecated_archive_does_not_prevent_other_reference_repairs(self):
+        text = (
+            "<ref>https://archive.today/abc</ref>"
+            "<ref>[https://example.org Example]</ref>"
+        )
+        with patch("refill.transforms.fillref.DefaultChain", []):
+            result = self.apply(FillRef(self.context), text)
+        self.assertIn("<ref>RFLe0LFRhttps://archive.today/abc</ref>", result)
+        self.assertIn("{{Cite web|url=https://example.org|title=Example}}", result)
+        self.assertEqual(len(self.context.errors), 1)
+        self.assertEqual(len(self.context.changes), 1)
+
     def test_formats_citation_and_removes_cleanup_template(self):
         transform = FillRef(self.context)
         with patch("refill.transforms.fillref.DefaultChain", []):
