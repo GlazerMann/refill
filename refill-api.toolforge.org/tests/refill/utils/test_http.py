@@ -1,5 +1,6 @@
 import socket
 import unittest
+from threading import Event
 from unittest.mock import Mock, patch
 
 from refill.utils.http import CitationHTTP, CitationHTTPError, _is_public
@@ -131,3 +132,48 @@ class TestCitationHTTP(unittest.TestCase):
         self.assertEqual(
             wrap.call_args.kwargs["ssl_context"].verify_mode, ssl.CERT_REQUIRED
         )
+
+    def test_buffered_metadata_enforces_size_and_closes_response(self):
+        url = "https://example.org/metadata"
+        rejected = response(url)
+        rejected.raw.stream.return_value = iter((b"abcd", b"e"))
+        with (
+            patch.object(self.client._adapter, "send", return_value=rejected),
+            patch("refill.utils.http.MAX_METADATA_BYTES", 4),
+        ):
+            with self.assertRaisesRegex(CitationHTTPError, "size limit"):
+                self.client.get(url)
+        rejected.raw.close.assert_called_once()
+
+    def test_buffered_metadata_returns_when_transport_is_delayed(self):
+        url = "https://example.org/metadata"
+        release = Event()
+        closed = Event()
+        delayed = response(url)
+        delayed.raw.close.side_effect = closed.set
+
+        def send(*args, **kwargs):
+            release.wait(3)
+            return delayed
+
+        with (
+            patch.object(self.client._adapter, "send", side_effect=send),
+            patch("refill.utils.http.MAX_METADATA_SECONDS", 0.5),
+        ):
+            try:
+                with self.assertRaisesRegex(CitationHTTPError, "time limit"):
+                    self.client.get(url)
+                self.assertFalse(closed.is_set())
+            finally:
+                release.set()
+            self.assertTrue(closed.wait(2))
+
+    def test_streaming_response_remains_owned_by_caller(self):
+        url = "https://example.org/page"
+        streamed = response(url)
+        with patch.object(self.client._adapter, "send", return_value=streamed):
+            with self.client.get(url, stream=True) as actual:
+                self.assertIs(actual, streamed)
+                streamed.raw.stream.assert_not_called()
+                streamed.raw.close.assert_not_called()
+        streamed.raw.close.assert_called_once()
