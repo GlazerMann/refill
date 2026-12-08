@@ -1,0 +1,146 @@
+"""HTTP transport for untrusted citation URLs."""
+
+import ipaddress
+import socket
+import time
+from urllib.parse import urljoin, urlsplit
+
+from requests import Request, RequestException
+from requests.adapters import HTTPAdapter
+from requests.utils import default_headers
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
+
+from .useragent import USER_AGENT
+
+CONNECT_TIMEOUT = 5
+READ_TIMEOUT = 10
+MAX_REDIRECTS = 10
+IPV6_GLOBAL_UNICAST = ipaddress.ip_network("2000::/3")
+
+
+class CitationHTTPError(RequestException):
+    """A URL violates the outbound citation policy."""
+
+
+def _is_public(address):
+    ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        elif ip not in IPV6_GLOBAL_UNICAST or ip.sixtofour or ip.teredo:
+            return False
+    return ip.is_global and not ip.is_multicast
+
+
+class _PublicConnection:
+    def _new_conn(self):
+        deadline = time.monotonic() + self.timeout
+        try:
+            addresses = socket.getaddrinfo(
+                self._dns_host, self.port, type=socket.SOCK_STREAM
+            )
+        except OSError as error:
+            raise NewConnectionError(self, "Could not resolve citation host") from error
+
+        public = [entry for entry in addresses if _is_public(entry[4][0])]
+        if not public:
+            raise NewConnectionError(self, "Citation host has no public address")
+        last_error = None
+        for family, kind, protocol, _, address in public:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            connection = socket.socket(family, kind, protocol)
+            try:
+                for option in self.socket_options or ():
+                    connection.setsockopt(*option)
+                connection.settimeout(remaining)
+                if self.source_address:
+                    connection.bind(self.source_address)
+                # Do not resolve the hostname again after validation.
+                connection.connect(address)
+            except OSError as error:
+                last_error = error
+                connection.close()
+            else:
+                return connection
+        if isinstance(last_error, TimeoutError) or time.monotonic() >= deadline:
+            raise ConnectTimeoutError(
+                self, "Citation connection timed out"
+            ) from last_error
+        raise NewConnectionError(
+            self, "Could not connect to citation host"
+        ) from last_error
+
+
+class _PublicHTTPConnection(_PublicConnection, HTTPConnection):
+    pass
+
+
+class _PublicHTTPSConnection(_PublicConnection, HTTPSConnection):
+    pass
+
+
+class _PublicHTTPPool(HTTPConnectionPool):
+    ConnectionCls = _PublicHTTPConnection
+
+
+class _PublicHTTPSPool(HTTPSConnectionPool):
+    ConnectionCls = _PublicHTTPSConnection
+
+
+class _PublicAdapter(HTTPAdapter):
+    def init_poolmanager(self, connections, maxsize, block=False, **kwargs):
+        super().init_poolmanager(connections, maxsize, block=block, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {
+            "http": _PublicHTTPPool,
+            "https": _PublicHTTPSPool,
+        }
+
+
+class CitationHTTP:
+    """GET requests without shared cookies or implicit proxy configuration."""
+
+    def __init__(self):
+        self.headers = default_headers()
+        self.headers["User-Agent"] = USER_AGENT
+        self._adapter = _PublicAdapter(pool_connections=20, pool_maxsize=10)
+
+    def get(self, url, *, headers=None, params=None, stream=False):
+        request_headers = self.headers.copy()
+        request_headers.update(headers or {})
+        for hop in range(MAX_REDIRECTS + 1):
+            request = Request(
+                "GET", url, headers=request_headers, params=params
+            ).prepare()
+            params = None
+            parts = urlsplit(request.url)
+            if parts.scheme not in {"http", "https"} or not parts.hostname:
+                raise CitationHTTPError("Citation URL must use HTTP or HTTPS")
+            if parts.username is not None or parts.password is not None:
+                raise CitationHTTPError("Credentials are not allowed in citation URLs")
+            response = self._adapter.send(
+                request,
+                stream=True,
+                timeout=(CONNECT_TIMEOUT, READ_TIMEOUT),
+                verify=True,
+                proxies={},
+            )
+            if response.is_redirect:
+                with response:
+                    if hop == MAX_REDIRECTS:
+                        raise CitationHTTPError(
+                            "Citation URL exceeded the redirect limit"
+                        )
+                    url = urljoin(response.url, response.headers["Location"])
+                    # Never forward caller-supplied authentication to another origin.
+                    request_headers.pop("Authorization", None)
+                    request_headers.pop("Cookie", None)
+                continue
+            if not stream:
+                with response:
+                    response.content
+            return response
+        raise AssertionError("Unreachable redirect loop")
