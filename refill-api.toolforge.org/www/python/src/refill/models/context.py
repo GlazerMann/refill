@@ -68,6 +68,10 @@ class Context:
             self.currentTransformIndex = index
             self._updateState()
             transform.apply(self.wikicode)
+        for transform in self.transforms:
+            finalize = getattr(transform, "finalize", None)
+            if finalize:
+                finalize(self.wikicode)
 
     def getResult(self):
         """Get the final result as Celery metadata"""

@@ -1,192 +1,198 @@
-# TODO: dead code. remove unused imports (re, urlparse, Citation)?
-import re  # noqa: F401
-import time
+import traceback
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from concurrent.futures import as_completed
 from datetime import date
-from urllib.parse import urlparse  # noqa: F401
 
-from ..dataparsers import DefaultChain
+from requests import RequestException
+
+from ..dataparsers import (
+    DOI,
+    JSTOR,
+    NCBI,
+    RIS,
+    ArchiveIs,
+    ArXiv,
+    BadAuthors,
+    BadDates,
+    Citoid,
+    DefaultChain,
+    ParseSpecial,
+    Title,
+)
 from ..formatters import CiteTemplate
-from ..models import Citation  # noqa: F401
 from ..utils import NoTitleError, Parser
+from ..utils.errors import MissingArchiveDateError
 from .transform import Transform
 
-# Upper bound for fetching every reference of a page
+OPTIONAL_PARSERS = (
+    DOI,
+    NCBI,
+    JSTOR,
+    RIS,
+    Citoid,
+    ArchiveIs,
+    ArXiv,
+    BadAuthors,
+    BadDates,
+    ParseSpecial,
+    Title,
+)
 FILL_TIMEOUT_SECONDS = 180
+LINKROT_TEMPLATES = {
+    "bare",
+    "bare links",
+    "barelinks",
+    "bare url",
+    "bare references",
+    "bare refs",
+    "bare urls",
+    "cleanup link rot",
+    "cleanup link-rot",
+    "cleanup-link-rot",
+    "cleanup-linkrot",
+    "link rot",
+    "linkrot",
+    "cleanup-bare urls",
+}
 
 
 class FillRef(Transform):
     def __init__(self, ctx=None):
         super().__init__(ctx)
         self.formatter = CiteTemplate(ctx=ctx)
+        self.changed_count = 0
 
     def apply(self, wikicode):
-        tags = wikicode.filter_tags()
-
-        futures = {}
-
-        refCount = 0
-        completeCount = 0
-        processedCount = 0
-        errored = False
-
         self._ctx.reportProgress("SCANNING", 0, {})
-        for tag in tags:
-            if tag.tag != "ref" or tag.self_closing or not tag.contents:
+        self.changed_count = 0
+        pending = {}
+        for tag in wikicode.filter_tags():
+            if str(tag.tag).lower() != "ref" or tag.self_closing or not tag.contents:
                 continue
-
             if "Retrieved" in tag.contents:
-                # Do not touch such citations
                 continue
-
-            citation = Parser.parse(tag.contents)
-            if not citation:
+            try:
+                citation = Parser.parse(tag.contents)
+            except (TypeError, ValueError) as error:
+                self._record_error(error, tag)
                 continue
+            if citation:
+                pending[self._ctx.executor.submit(self._fulfill, citation)] = tag
 
-            refCount += 1
-
-            futures[self._ctx.executor.submit(self._fulfill, citation, tag)] = tag
-
-        deadline = time.monotonic() + FILL_TIMEOUT_SECONDS
+        total = len(pending)
         try:
-            for future in as_completed(
-                futures, timeout=max(0, deadline - time.monotonic())
-            ):
-                completeCount, errored = self._collect(future, completeCount, errored)
-                processedCount += 1
-                self._reportFetchProgress(processedCount, refCount, completeCount)
+            for future in as_completed(pending, timeout=FILL_TIMEOUT_SECONDS):
+                self._collect(future, pending.pop(future))
+                self._report_fetch_progress(len(pending), total)
         except FuturesTimeoutError:
-            # One hung fetch must not stall the whole job; give up on the rest.
-            for future, tag in futures.items():
+            for future, tag in pending.items():
                 if future.done():
-                    continue
-                future.cancel()
-                errored = True
-                errorId = self._ctx.reportError(
-                    {
-                        "type": "TimeoutError",
-                        "message": "Timed out after %d seconds" % FILL_TIMEOUT_SECONDS,
-                    }
-                )
-                tag.contents = "RFLe%dLFR" % errorId + str(tag.contents)
-                processedCount += 1
-            self._reportFetchProgress(processedCount, refCount, completeCount)
-
-        if not errored:
-            linkrot_templates = [
-                "bare",
-                "bare links",
-                "barelinks",
-                "bare url",
-                "bare references",
-                "bare refs",
-                "bare urls",
-                "cleanup link rot",
-                "cleanup link-rot",
-                "cleanup-link-rot",
-                "cleanup-linkrot",
-                "link rot",
-                "linkrot",
-                "cleanup-bare urls",
-            ]
-            for template in wikicode.ifilter_templates():
-                if template.name.lower() in linkrot_templates:
-                    wikicode.remove(template)
+                    self._collect(future, tag)
+                else:
+                    future.cancel()
+                    self._record_error(TimeoutError("Citation fetch timed out"), tag)
+            self._report_fetch_progress(0, total)
 
         return wikicode
 
-    def _reportFetchProgress(self, processedCount, refCount, completeCount):
-        self._ctx.reportProgress(
-            "FETCHING",
-            processedCount / refCount,
-            {
-                "count": completeCount,
-            },
-        )
-
-    def _collect(self, future, completeCount, errored):
-        """Record the outcome of one finished reference"""
+    def _collect(self, future, tag):
         try:
             result = future.result()
-            if result["successful"]:
-                completeCount += 1
-                changeId = self._ctx.reportChange(result["change"])
-
-                changeMarker = "RFLc%dLFR" % changeId
-                result["tag"].contents = changeMarker + str(result["tag"].contents)
-            else:
-                errored = True
-                # TODO: possible bug. str(__traceback__) gives "None" or "<traceback object at ...>" rather than a real traceback. investigate and fix?
-                errorId = self._ctx.reportError(
-                    {
-                        "type": type(result["error"]).__name__,
-                        "traceback": str(result["error"].__traceback__),
-                    }
-                )
-
-                errorMarker = "RFLe%dLFR" % errorId
-                result["tag"].contents = errorMarker + str(result["tag"].contents)
-        except Exception as e:
-            # TODO: possible bug. this error has no "traceback" field and no error marker is added to the tag, so the frontend can't show a red icon for it. investigate and fix?
-            errored = True
-            errorId = self._ctx.reportError(
-                {
-                    "type": "unknown",
-                    "message": str(e),
-                }
-            )
-        return completeCount, errored
-
-    def _fulfill(self, citation, tag):
-        url = citation.url
-        err = None
-
-        citation.freezeOriginal()
-
-        # TODO: possible bug. result of time.time() is discarded; looks like leftover timing code. investigate and fix?
-        time.time()
-        for p in DefaultChain:
-            try:
-                p.apply(citation)
-            except Exception as e:
-                err = e
-                break
-
-        # TODO: possible bug. result of time.time() is discarded; looks like leftover timing code. investigate and fix?
-        time.time()
-
-        if err:
-            return {
-                "successful": False,
-                "tag": tag,
-                "error": err,
-            }
-        elif "url" in citation and "title" in citation:
-            if self._ctx.getPreference("addAccessDates", False):
-                citation.accessdate = date.today()
-
-            old = tag.contents
-            new = self.formatter.format(citation)
-            tag.contents = new
-            change = {
-                "old": str(old),
-                "new": str(new),
-                "meta": {
-                    "type": citation.type,
-                },
-            }
-            return {
-                "successful": True,
-                "tag": tag,
-                "change": change,
-            }
+        except Exception as error:
+            self._record_error(error, tag)
         else:
-            return {
-                "successful": False,
-                "tag": tag,
-                "error": NoTitleError(url),
-            }
+            if result["successful"]:
+                change = result["change"]
+                change["old"] = str(tag.contents)
+                change_id = self._ctx.reportChange(change)
+                tag.contents = f'RFLc{change_id}LFR{change["new"]}'
+                self.changed_count += 1
+            else:
+                self._record_error(result["error"], tag)
 
-        # TODO: possible bug. unreachable, every branch above returns. investigate and fix?
-        return False
+    def _report_fetch_progress(self, remaining, total):
+        self._ctx.reportProgress(
+            "FETCHING", (total - remaining) / total, {"count": self.changed_count}
+        )
+
+    def finalize(self, wikicode):
+        # Check the finished page after the external-link and second merge passes.
+        if not self.changed_count or self._ctx.errors:
+            return
+        if any(
+            not link.title for link in wikicode.ifilter_external_links(recursive=False)
+        ):
+            return
+        for tag in wikicode.ifilter_tags():
+            if str(tag.tag).lower() != "ref" or tag.self_closing or not tag.contents:
+                continue
+            if self._has_unresolved_url(tag.contents):
+                return
+        for template in wikicode.filter_templates(recursive=False):
+            if str(template.name).strip().lower() in LINKROT_TEMPLATES:
+                wikicode.remove(template)
+
+    @staticmethod
+    def _has_unresolved_url(contents):
+        titled_citations = set()
+        for template in contents.ifilter_templates():
+            name = str(template.name).strip().lower()
+            is_citation = name == "citation" or name.startswith("cite ")
+            if is_citation and template.has("title", ignore_empty=True):
+                titled_citations.add(id(template))
+            elif template.has("url", ignore_empty=True):
+                return True
+
+        # Check links in skipped templates and markup as well as bare links.
+        return any(
+            id(contents.get_parent(link)) not in titled_citations
+            for link in contents.ifilter_external_links()
+        )
+
+    def _record_error(self, error, tag):
+        self._ctx.logging.debug(
+            "Reference %s at %s",
+            type(error).__name__,
+            "".join(traceback.format_tb(error.__traceback__)),
+        )
+        error_id = self._ctx.reportError({"type": type(error).__name__})
+        tag.contents = f"RFLe{error_id}LFR{tag.contents}"
+
+    def _fulfill(self, citation):
+        citation.freezeOriginal()
+        for parser in DefaultChain:
+            if isinstance(parser, OPTIONAL_PARSERS):
+                enriched = citation.copy_for_enrichment()
+                try:
+                    parser.apply(enriched)
+                except (RequestException, IndexError, KeyError, TypeError, ValueError):
+                    continue
+                citation = enriched
+            else:
+                try:
+                    parser.apply(citation)
+                except Exception as error:
+                    return {"successful": False, "error": error}
+
+        usable = "title" in citation and citation.isLocatable()
+        if not usable:
+            return {"successful": False, "error": NoTitleError(citation.url)}
+        if "archiveurl" in citation and "archivedate" not in citation:
+            return {"successful": False, "error": MissingArchiveDateError(citation.url)}
+
+        downloaded = citation.raw.get("downloaded")
+        if (
+            self._ctx.getPreference("addAccessDates", False)
+            and downloaded is not None
+            and "url" in citation
+            and citation.url in (citation.raw["downloaded_source_url"], downloaded.url)
+        ):
+            citation.accessdate = date.today()
+
+        return {
+            "successful": True,
+            "change": {
+                "new": self.formatter.format(citation),
+                "meta": {"type": citation.type},
+            },
+        }

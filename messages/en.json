@@ -7,6 +7,7 @@
 	"error-transform-FillRef": "This error occurred when the tool was completing a bare reference.",
 	"error-transform-MergeRef": "This error occurred when the tool was merging identical references.",
 	"error-type-HomepageRedirectError": "Redirected to homepage",
+	"error-type-MissingArchiveDateError": "The archive link is missing its capture date.",
 	"error-type-NoTitleError": "No title found",
 	"error-type-unknown": "Unknown error",
 	"errors": "The tool encountered some errors. Click on the red pencil icons for details.",
