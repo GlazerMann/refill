@@ -29,7 +29,7 @@
 									variant="underlined"
 									placeholder=""
 									:label="msg( 'fixwikipage-page' )"
-									@keyup.enter="fixWikipage"
+									@keydown.enter="submitPageOnEnter"
 								/>
 								<v-text-field
 									id="code-input"
@@ -139,6 +139,12 @@ export default {
 			console.error( 'Could not access wiki settings in browser storage:', error );
 			this.error = this.msg( 'wiki-settings-storage-error' );
 			this.showError = true;
+		},
+		submitPageOnEnter( event ) {
+			// Some browsers report the IME key code on the key that commits text.
+			if ( !event.isComposing && event.keyCode !== 229 && !event.repeat ) {
+				this.fixWikipage();
+			}
 		},
 		fixWikipage() {
 			this.submitTask( 'fixWikipage', {
