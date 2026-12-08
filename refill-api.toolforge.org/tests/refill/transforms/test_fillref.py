@@ -3,7 +3,6 @@ import time
 from datetime import date
 from unittest.mock import Mock, patch
 
-import mwparserfromhell
 from refill.models import Citation
 from refill.transforms import FillRef
 from refill.utils import NoTitleError, Utils
@@ -163,16 +162,14 @@ class TestFillRef(ContextTestCase):
         parser = Mock()
         parser.apply.side_effect = ValueError("bad data")
         citation = Citation(url="https://example.org")
-        tag = mwparserfromhell.parse("<ref>https://example.org</ref>").filter_tags()[0]
         with patch("refill.transforms.fillref.DefaultChain", [parser]):
-            result = transform._fulfill(citation, tag)
+            result = transform._fulfill(citation)
         self.assertFalse(result["successful"])
         self.assertEqual(str(result["error"]), "bad data")
 
     def test_fulfill_without_title_returns_no_title_error(self):
         transform = FillRef(self.context)
         citation = Citation(url="https://example.org")
-        tag = mwparserfromhell.parse("<ref>https://example.org</ref>").filter_tags()[0]
         with patch("refill.transforms.fillref.DefaultChain", []):
-            result = transform._fulfill(citation, tag)
+            result = transform._fulfill(citation)
         self.assertIsInstance(result["error"], NoTitleError)

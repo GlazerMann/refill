@@ -1,7 +1,7 @@
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
-from importlib import import_module  # noqa: F401
+from time import monotonic
 from uuid import uuid1
 
 import celery.utils.log
@@ -21,6 +21,9 @@ class Context:
         self._task = None
         self._page = None
         self._startTime = None
+        self._page_metadata = None
+        self._allow_missing_revision = False
+        self._last_update = None
 
         self.preferences = {}
         self.changes = []
@@ -44,10 +47,12 @@ class Context:
         self.getLogger = celery.utils.log.get_logger
         self.logging = self.getLogger("refill")
 
-    def attachPage(self, page):
+    def attachPage(self, page, *, allow_missing_revision=False):
         """Attach a pywikibot page"""
         self._page = page
         self._startTime = None
+        self._page_metadata = None
+        self._allow_missing_revision = allow_missing_revision
 
     def setPreferences(self, preferences):
         """Set user preferences"""
@@ -63,15 +68,17 @@ class Context:
             Utils.protectMarkers(wikicode, self.uuid)
         )
         self.origWikicode = wikicode
+        self.transformMetadata.clear()
         for index, transform in enumerate(self.transforms):
             self.currentTransform = transform
             self.currentTransformIndex = index
-            self._updateState()
+            self.transformMetadata.pop(type(transform).__name__, None)
+            self._updateState(force=True)
             transform.apply(self.wikicode)
 
     def getResult(self):
         """Get the final result as Celery metadata"""
-        return self._generateTaskMetadata()
+        return self._generateTaskMetadata(complete=True)
 
     def getPage(self):
         """Get the associated pywikibot Page object"""
@@ -98,7 +105,7 @@ class Context:
                     self.wikicode.ifilter_templates(
                         recursive=False,
                         matches=lambda e: re.match(
-                            r"^(U|u)se (mdy|dmy) dates$", str(e.name)
+                            r"^(U|u)se (mdy|dmy) dates$", str(e.name).strip()
                         ),
                     )
                 )
@@ -131,12 +138,16 @@ class Context:
         self.errors.append(error)
         return len(self.errors) - 1
 
-    def _updateState(self):
-        """Actually send our state to Celery"""
-        if self._task:
+    def _updateState(self, *, force=False):
+        """Send full snapshots at stage boundaries and at most twice a second within a stage."""
+        if not self._task:
+            return
+        now = monotonic()
+        if force or self._last_update is None or now - self._last_update >= 0.5:
             self._task.update_state(state="PROGRESS", meta=self._generateTaskMetadata())
+            self._last_update = now
 
-    def _generateTaskMetadata(self):
+    def _generateTaskMetadata(self, *, complete=False):
         """Generate task metadata for Celery"""
         # Generate percentage
         name = self.currentTransform.__class__.__name__
@@ -146,31 +157,10 @@ class Context:
             and "percentage" in self.transformMetadata[name]
         ):
             ind += self.transformMetadata[name]["percentage"]
-        percentage = ind / len(self.transforms)
+        percentage = 1 if complete else ind / max(1, len(self.transforms))
 
         # Generate partial wikicode
         wikicode = str(self.wikicode) if self.wikicode else ""
-
-        # Generate wiki page information
-        if self._page:
-            site = self._page.site
-            family = site.family
-            if self._startTime is None:
-                self._startTime = site.getcurrenttimestamp()
-            wikipage = {
-                "fam": family.name,
-                "code": site.code,
-                "lang": site.lang,
-                "page": self._page.title(),
-                "upage": self._page.title(underscore=True),
-                "domain": site.hostname(),
-                "path": site.path(),
-                "protocol": site.protocol(),
-                "editTime": self._page.latest_revision.timestamp.totimestampformat(),
-                "startTime": self._startTime,
-            }
-        else:
-            wikipage = {}
 
         cleanWikicode = Utils.unprotectMarkers(
             Utils.unmarkWikicode(wikicode), self.uuid
@@ -189,5 +179,38 @@ class Context:
             "wikicode": cleanWikicode,
             "markedWikicode": markedWikicode,
             "origWikicode": self.origWikicode,
-            "wikipage": wikipage,
+            "wikipage": self._get_page_metadata(),
         }
+
+    def _get_page_metadata(self):
+        if not self._page:
+            return {}
+        if self._page_metadata is not None:
+            return self._page_metadata
+
+        from pywikibot.exceptions import IsRedirectPageError, NoPageError
+
+        try:
+            edit_time = self._page.latest_revision.timestamp.totimestampformat()
+        except (NoPageError, IsRedirectPageError):
+            if not self._allow_missing_revision:
+                raise
+            # Still return the custom text, without a target for the edit form.
+            self._page_metadata = {}
+            return self._page_metadata
+
+        site = self._page.site
+        self._startTime = site.getcurrenttimestamp()
+        self._page_metadata = {
+            "fam": site.family.name,
+            "code": site.code,
+            "lang": site.lang,
+            "page": self._page.title(),
+            "upage": self._page.title(underscore=True),
+            "domain": site.hostname(),
+            "path": site.path(),
+            "protocol": site.protocol(),
+            "editTime": edit_time,
+            "startTime": self._startTime,
+        }
+        return self._page_metadata
