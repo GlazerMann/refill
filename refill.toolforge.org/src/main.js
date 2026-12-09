@@ -1,6 +1,7 @@
 import 'core-js/stable';
 
-import { createApp } from 'vue';
+import { createApp, watchEffect } from 'vue';
+import { msg, locale, documentLanguage, isRtl, rtlLocales } from './i18n';
 import App from './App.vue';
 const app = createApp( App );
 
@@ -19,6 +20,7 @@ import './fonts/material-icons.css';
 const vuetify = createVuetify( {
 	components,
 	directives,
+	locale: { locale: locale.value, rtl: rtlLocales },
 	defaults: {
 		VBtn: {
 			style: 'text-transform: uppercase; letter-spacing: 0.0892857143em; font-size: 0.875rem; font-weight: 500;'
@@ -41,9 +43,13 @@ const vuetify = createVuetify( {
 	}
 } );
 app.use( vuetify );
+watchEffect( () => {
+	vuetify.locale.current.value = locale.value;
+	document.documentElement.lang = documentLanguage( locale.value );
+	document.documentElement.dir = isRtl( locale.value ) ? 'rtl' : 'ltr';
+} );
 
 // == I18N ==
-import { msg } from './i18n';
 app.mixin( {
 	methods: {
 		msg

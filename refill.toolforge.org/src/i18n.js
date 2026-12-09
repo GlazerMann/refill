@@ -32,10 +32,22 @@ export const languageOptions = languages.map( ( code ) => ( {
 export function getLanguage() {
 	const cookie = Cookies.get( cookieName );
 	const language = cookie && cookie.toLowerCase();
-	return languages.includes( language ) ? language : defaultLanguage;
+	const parts = ( language || '' ).split( '-' );
+	while ( parts.length ) {
+		const candidate = parts.join( '-' );
+		if ( languages.includes( candidate ) ) {
+			return candidate;
+		}
+		parts.pop();
+	}
+	return defaultLanguage;
 }
 
-const locale = ref( getLanguage() );
+export const locale = ref( getLanguage() );
+const languageTags = { 'sr-ec': 'sr-Cyrl', 'sr-el': 'sr-Latn' };
+export const documentLanguage = ( language ) => languageTags[ language ] || language;
+export const isRtl = ( language ) => /^(ar|fa|he|ps|ur|yi|dv|sd|ug|ckb|mzn|pnb|bgn|lrc|glk|azb)$|-arab$/.test( language );
+export const rtlLocales = Object.fromEntries( languages.map( ( language ) => [ language, isRtl( language ) ] ) );
 const banana = new Banana( locale.value );
 messages.keys().forEach( ( key ) => {
 	const code = key.slice( 2, -5 );

@@ -132,4 +132,41 @@ describe( 'Interface language preference', () => {
 		await expect( $( '#save-preferences-btn' ) ).toBeDisplayed();
 		await expect( $( '#code-input' ) ).toHaveValue( 'de' );
 	} );
+
+	it( 'uses distinct document language tags for Serbian script variants', async () => {
+		for ( const [ cookie, lang ] of [ [ 'sr-ec', 'sr-Cyrl' ], [ 'sr-el', 'sr-Latn' ] ] ) {
+			await browser.setCookies( { name: 'TsIntuition_userlang', value: cookie } );
+			await browser.refresh();
+			await expect( $( 'html' ) ).toHaveAttribute( 'lang', lang );
+			await expect( $( 'html' ) ).toHaveAttribute( 'dir', 'ltr' );
+		}
+	} );
+
+	it( 'updates document and Vuetify direction when the user chooses a language', async () => {
+		await browser.setCookies( { name: 'TsIntuition_userlang', value: 'en' } );
+		await browser.refresh();
+		await openPreferences();
+		await $( '.v-select:has(#interface-language-select)' ).click();
+		const options = await $( '[role="listbox"]' );
+		await options.waitForDisplayed();
+		// Vuetify may still scroll the open menu to the selected language and
+		// re-render its virtual list, so find and click Arabic in one step.
+		await browser.waitUntil( () => browser.execute( ( list ) => {
+			const arabic = Array.from( list.querySelectorAll( '[role="option"]' ) )
+				.find( ( option ) => option.textContent.includes( 'ar - Arabic' ) );
+			if ( arabic ) {
+				arabic.click();
+				return true;
+			}
+			list.scrollTop = 0;
+			return false;
+		}, options ) );
+		await expect( $( '.v-select:has(#interface-language-select) .v-select__selection-text' ) ).toHaveText( 'ar - Arabic' );
+		await $( '#save-preferences-btn' ).click();
+
+		await expect( $( 'html' ) ).toHaveAttribute( 'dir', 'rtl' );
+		await expect( $( 'html' ) ).toHaveAttribute( 'lang', 'ar' );
+		const direction = await browser.execute( () => getComputedStyle( document.querySelector( '.v-application' ) ).direction );
+		await expect( direction ).toBe( 'rtl' );
+	} );
 } );
