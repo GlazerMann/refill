@@ -203,7 +203,7 @@ export default {
 }
 .wikipage-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(5rem, 0.25fr) minmax(8rem, 0.45fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(3.5rem, 0.145fr) minmax(5.6rem, 0.26fr) auto;
   gap: 0.5rem;
 }
 @media (max-width: 599px) {
