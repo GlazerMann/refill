@@ -32,7 +32,9 @@ class TestTasks(unittest.TestCase):
         site.assert_called_once_with(fam="wikipedia", code="en")
         page.assert_called_once_with(site.return_value, "Example")
         page.return_value.get.assert_not_called()
-        context.return_value.attachPage.assert_called_once_with(page.return_value)
+        context.return_value.attachPage.assert_called_once_with(
+            page.return_value, allow_missing_revision=True
+        )
         context.return_value.setPreferences.assert_called_once_with(
             {"addAccessDates": True}
         )
@@ -48,6 +50,9 @@ class TestTasks(unittest.TestCase):
             ],
         )
         self.assertEqual(merge.call_count, 2)
+        context.return_value.executor.shutdown.assert_called_once_with(
+            wait=False, cancel_futures=True
+        )
 
     @patch("refill.tasks.FillExternal")
     @patch("refill.tasks.FillRef")

@@ -55,6 +55,7 @@
 	"tagline": "Expand bare references with ease",
 	"task-error-missing-page": "This page does not exist. Check the page name, language code, and wiki family.",
 	"task-error-redirect": "This page is a redirect. Enter the destination page instead.",
+	"task-error-task-unavailable": "This task is no longer available. Submit the page again to start a new task.",
 	"task-error-unexpected": "The task failed with $1. Please report this problem and include task ID $2.",
 	"task-error-unknown": "The task failed without error details. Please report this problem and include task ID $1.",
 	"taskinfo": "Task information",

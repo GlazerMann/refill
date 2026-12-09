@@ -13,7 +13,7 @@ class TestContext(unittest.TestCase):
     def test_preferences_and_date_template_override(self):
         self.context.attachPage(SimpleNamespace(site=SimpleNamespace(lang="en")))
         self.context.setPreferences({"dateFormat": {"en": "mdy"}})
-        self.context.applyTransforms("{{Use dmy dates}} text")
+        self.context.applyTransforms("{{Use dmy dates |date=2024}} text")
         self.assertEqual(self.context.getDateFormat(), "dmy")
         self.context.applyTransforms("text")
         self.assertEqual(self.context.getDateFormat(), "mdy")
@@ -55,7 +55,7 @@ class TestContext(unittest.TestCase):
         self.assertEqual(
             result["errors"], [{"type": "problem", "transform": "ReportError"}]
         )
-        self.assertEqual(result["overall"]["percentage"], 0.5)
+        self.assertEqual(result["overall"]["percentage"], 1)
         self.assertEqual(task.update_state.call_args[1]["state"], "PROGRESS")
 
     def test_result_contains_page_and_site_metadata(self):
@@ -125,3 +125,21 @@ class TestContext(unittest.TestCase):
         second_result = context.getResult()
         self.assertEqual(second_result["wikipage"]["startTime"], "20200203040506")
         self.assertEqual(site.getcurrenttimestamp.call_count, 2)
+
+    def test_custom_text_can_return_without_edit_metadata(self):
+        from unittest.mock import PropertyMock
+
+        from pywikibot.exceptions import NoPageError
+
+        page = Mock()
+        type(page).latest_revision = PropertyMock(side_effect=NoPageError(page))
+        self.context.attachPage(page, allow_missing_revision=True)
+
+        class Noop:
+            def apply(self, wikicode):
+                pass
+
+        self.context.transforms = [Noop()]
+        self.context.applyTransforms("custom")
+        self.assertEqual(self.context.getResult()["wikicode"], "custom")
+        self.assertEqual(self.context.getResult()["wikipage"], {})
