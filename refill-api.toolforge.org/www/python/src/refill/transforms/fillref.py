@@ -1,6 +1,7 @@
 # TODO: dead code. remove unused imports (re, urlparse, Citation)?
 import re  # noqa: F401
 import time
+import traceback
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from concurrent.futures import as_completed
 from datetime import date
@@ -46,32 +47,31 @@ class FillRef(Transform):
 
             refCount += 1
 
-            futures[self._ctx.executor.submit(self._fulfill, citation, tag)] = tag
+            futures[self._ctx.executor.submit(self._fulfill, citation)] = tag
 
         deadline = time.monotonic() + FILL_TIMEOUT_SECONDS
         try:
             for future in as_completed(
                 futures, timeout=max(0, deadline - time.monotonic())
             ):
-                completeCount, errored = self._collect(future, completeCount, errored)
+                tag = futures.pop(future)
+                changed = self._collect(future, tag)
+                completeCount += changed
+                errored |= not changed
                 processedCount += 1
                 self._reportFetchProgress(processedCount, refCount, completeCount)
         except FuturesTimeoutError:
-            # One hung fetch must not stall the whole job; give up on the rest.
             for future, tag in futures.items():
                 if future.done():
-                    continue
-                future.cancel()
-                errored = True
-                errorId = self._ctx.reportError(
-                    {
-                        "type": "TimeoutError",
-                        "message": "Timed out after %d seconds" % FILL_TIMEOUT_SECONDS,
-                    }
-                )
-                tag.contents = "RFLe%dLFR" % errorId + str(tag.contents)
+                    changed = self._collect(future, tag)
+                    completeCount += changed
+                    errored |= not changed
+                else:
+                    future.cancel()
+                    self._record_error(tag, TimeoutError("Citation fetch timed out"))
+                    errored = True
                 processedCount += 1
-            self._reportFetchProgress(processedCount, refCount, completeCount)
+                self._reportFetchProgress(processedCount, refCount, completeCount)
 
         if not errored:
             linkrot_templates = [
@@ -105,40 +105,34 @@ class FillRef(Transform):
             },
         )
 
-    def _collect(self, future, completeCount, errored):
-        """Record the outcome of one finished reference"""
+    def _collect(self, future, tag):
         try:
             result = future.result()
-            if result["successful"]:
-                completeCount += 1
-                changeId = self._ctx.reportChange(result["change"])
+            if not result["successful"]:
+                self._record_error(tag, result["error"])
+                return 0
+            citation = result["citation"]
+            new = str(self.formatter.format(citation))
+        except Exception as error:
+            self._record_error(tag, error)
+            return 0
 
-                changeMarker = "RFLc%dLFR" % changeId
-                result["tag"].contents = changeMarker + str(result["tag"].contents)
-            else:
-                errored = True
-                # TODO: possible bug. str(__traceback__) gives "None" or "<traceback object at ...>" rather than a real traceback. investigate and fix?
-                errorId = self._ctx.reportError(
-                    {
-                        "type": type(result["error"]).__name__,
-                        "traceback": str(result["error"].__traceback__),
-                    }
-                )
+        changeId = self._ctx.reportChange(
+            {"old": str(tag.contents), "new": new, "meta": {"type": citation.type}}
+        )
+        tag.contents = f"RFLc{changeId}LFR{new}"
+        return 1
 
-                errorMarker = "RFLe%dLFR" % errorId
-                result["tag"].contents = errorMarker + str(result["tag"].contents)
-        except Exception as e:
-            # TODO: possible bug. this error has no "traceback" field and no error marker is added to the tag, so the frontend can't show a red icon for it. investigate and fix?
-            errored = True
-            errorId = self._ctx.reportError(
-                {
-                    "type": "unknown",
-                    "message": str(e),
-                }
-            )
-        return completeCount, errored
+    def _record_error(self, tag, error):
+        self._ctx.logging.debug(
+            "Reference %s at %s",
+            type(error).__name__,
+            "".join(traceback.format_tb(error.__traceback__)),
+        )
+        errorId = self._ctx.reportError({"type": type(error).__name__})
+        tag.contents = f"RFLe{errorId}LFR{tag.contents}"
 
-    def _fulfill(self, citation, tag):
+    def _fulfill(self, citation):
         url = citation.url
         err = None
 
@@ -159,34 +153,15 @@ class FillRef(Transform):
         if err:
             return {
                 "successful": False,
-                "tag": tag,
                 "error": err,
             }
         elif "url" in citation and "title" in citation:
             if self._ctx.getPreference("addAccessDates", False):
                 citation.accessdate = date.today()
 
-            old = tag.contents
-            new = self.formatter.format(citation)
-            tag.contents = new
-            change = {
-                "old": str(old),
-                "new": str(new),
-                "meta": {
-                    "type": citation.type,
-                },
-            }
-            return {
-                "successful": True,
-                "tag": tag,
-                "change": change,
-            }
+            return {"successful": True, "citation": citation}
         else:
             return {
                 "successful": False,
-                "tag": tag,
                 "error": NoTitleError(url),
             }
-
-        # TODO: possible bug. unreachable, every branch above returns. investigate and fix?
-        return False

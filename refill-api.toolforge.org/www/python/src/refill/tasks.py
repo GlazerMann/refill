@@ -5,6 +5,7 @@ from celery.exceptions import Ignore
 from celery.utils.log import get_task_logger
 
 from .models import Context
+from .taskstatus import TrackedPageTask
 from .transforms import FillExternal, FillRef, MergeRef
 from .utils.useragent import PYWIKIBOT_USER_AGENT_FORMAT
 
@@ -13,6 +14,7 @@ os.environ.setdefault("CELERY_CONFIG_MODULE", "celeryconfig")
 
 import mwparserfromhell  # noqa: E402,F401
 import pywikibot  # noqa: E402
+from pywikibot.exceptions import IsRedirectPageError  # noqa: E402
 
 pywikibot.config.user_agent_format = PYWIKIBOT_USER_AGENT_FORMAT
 
@@ -21,7 +23,7 @@ app = Celery("tasks")
 app.config_from_envvar("CELERY_CONFIG_MODULE")
 
 
-@app.task(bind=True)
+@app.task(bind=True, base=TrackedPageTask)
 def fixWikipage(
     self,
     page: str,
@@ -33,18 +35,33 @@ def fixWikipage(
     site = pywikibot.Site(fam=fam, code=code)
     page = pywikibot.Page(site, page)
 
-    # Let the exceptions bubble up and cause the task to fail
-    if not wikicode:
-        wikicode = page.get()
+    supplied_text = bool(wikicode)
+    if not supplied_text:
+        seen = set()
+        while True:
+            try:
+                wikicode = page.get()
+                break
+            except IsRedirectPageError:
+                title = page.title(with_section=False)
+                if title in seen or len(seen) >= 10:
+                    raise
+                seen.add(title)
+                target = page.getRedirectTarget(ignore_section=True)
+                if target.site != site:
+                    raise
+                page = target
 
     ctx = Context()
     ctx.attachTask(self)
-    ctx.attachPage(page)
+    ctx.attachPage(page, allow_missing_revision=supplied_text)
     ctx.setPreferences(preferences)
     ctx.transforms = [MergeRef(ctx), FillRef(ctx), MergeRef(ctx), FillExternal(ctx)]
-    ctx.applyTransforms(wikicode)
-
-    return ctx.getResult()
+    try:
+        ctx.applyTransforms(wikicode)
+        return ctx.getResult()
+    finally:
+        ctx.executor.shutdown(wait=False, cancel_futures=True)
 
 
 @app.task(bind=True, ignore_result=True)
@@ -60,3 +77,6 @@ def revoke(self):
 
 
 TASK_MAPPING = {"fixWikipage": fixWikipage, "fail": fail, "revoke": revoke}
+
+# Keep page content in the result backend and out of the Celery log line.
+fixWikipage.resultrepr_maxsize = 1
