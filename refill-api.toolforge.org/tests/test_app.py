@@ -21,9 +21,9 @@ class TestAPI(unittest.TestCase):
     def setUp(self):
         self.client = backend.app.test_client()
 
-    @patch("app.fixWikipage.delay")
-    def test_submitting_page_queues_task_with_defaults(self, delay):
-        delay.return_value = SimpleNamespace(id="task-123")
+    @patch("app.fixWikipage.apply_async")
+    def test_submitting_page_queues_task_with_defaults(self, submit):
+        submit.return_value = SimpleNamespace(id="task-123")
         response = self.client.post("/fixWikipage", json={"page": "Example"})
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json["taskId"], "task-123")
@@ -48,23 +48,26 @@ class TestAPI(unittest.TestCase):
             )
         self.assertEqual(task.AsyncResult.call_count, 2)
         task.AsyncResult.assert_called_with("task-123")
-        delay.assert_called_once_with(
-            page="Example",
-            fam="wikipedia",
-            code="en",
-            wikicode="",
-            preferences={"dateFormat": {"en": "mdy"}, "addAccessDates": False},
+        submit.assert_called_once_with(
+            kwargs={
+                "page": "Example",
+                "fam": "wikipedia",
+                "code": "en",
+                "wikicode": "",
+                "preferences": {"dateFormat": {"en": "mdy"}, "addAccessDates": False},
+            },
+            kwargsrepr="{<submission redacted>}",
         )
 
-    @patch("app.fixWikipage.delay")
-    def test_missing_page_is_rejected_without_submitting_task(self, delay):
+    @patch("app.fixWikipage.apply_async")
+    def test_missing_page_is_rejected_without_submitting_task(self, submit):
         response = self.client.post("/fixWikipage", json={"page": ""})
         self.assertEqual(response.status_code, 400)
-        delay.assert_not_called()
+        submit.assert_not_called()
 
-    @patch("app.fixWikipage.delay")
-    def test_explicit_preferences_and_wikicode_are_passed_through(self, delay):
-        delay.return_value = SimpleNamespace(id="task-123")
+    @patch("app.fixWikipage.apply_async")
+    def test_explicit_preferences_and_wikicode_are_passed_through(self, submit):
+        submit.return_value = SimpleNamespace(id="task-123")
         response = self.client.post(
             "/fixWikipage",
             json={
@@ -76,10 +79,11 @@ class TestAPI(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 202)
-        self.assertEqual(delay.call_args[1]["fam"], "wiktionary")
-        self.assertEqual(delay.call_args[1]["code"], "fr")
-        self.assertEqual(delay.call_args[1]["wikicode"], "text")
-        self.assertTrue(delay.call_args[1]["preferences"]["addAccessDates"])
+        payload = submit.call_args.kwargs["kwargs"]
+        self.assertEqual(payload["fam"], "wiktionary")
+        self.assertEqual(payload["code"], "fr")
+        self.assertEqual(payload["wikicode"], "text")
+        self.assertTrue(payload["preferences"]["addAccessDates"])
 
     def test_unknown_task_name_is_rejected(self):
         self.assertEqual(self.client.get("/status/not-a-task/id").status_code, 400)

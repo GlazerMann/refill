@@ -2,15 +2,23 @@ import json
 import time
 from collections import OrderedDict
 
+import mwparserfromhell
 from flask import Flask, Response, abort, request, url_for  # noqa: F401
 from flask_cors import CORS
 from flask_restx import Api, Resource, fields
 from pywikibot.exceptions import IsRedirectPageError, NoPageError
 from refill import taskstatus
 from refill.tasks import TASK_MAPPING, fixWikipage
+from refill.utils.workload import (
+    MAX_REQUEST_BYTES,
+    WorkloadLimitError,
+    check_text_size,
+    check_work_items,
+)
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
 app.config.SWAGGER_UI_DOC_EXPANSION = "list"
 app.config.SWAGGER_UI_JSONEDITOR = True
 app.wsgi_app = ProxyFix(app.wsgi_app)
@@ -145,13 +153,13 @@ fixWikipageModel = api.model(
 
 def set_defaults(model, payload):
     for field, info in model.items():
-        if field not in payload or not payload[field]:
-            # Retain equality semantics for custom field defaults.
-            if info.default != None:  # noqa: E711
-                payload[field] = info.default
-            elif isinstance(info, (fields.Nested,)) and info.model:
-                payload[field] = {}
-                set_defaults(info.model, payload[field])
+        if isinstance(info, fields.Nested):
+            nested = payload.setdefault(field, {})
+            if not isinstance(nested, dict):
+                abort(400, description=f"{field} must be an object")
+            set_defaults(info.model, nested)
+        elif field not in payload and info.default is not None:
+            payload[field] = info.default
 
 
 def task_info(state, info):
@@ -184,18 +192,53 @@ class FixWikipage(Resource):
         See https://phabricator.wikimedia.org/diffusion/PWBC/browse/master/pywikibot/families
         for a full list of supported wiki families and codes.
         """
-        set_defaults(fixWikipageModel, api.payload)
-        print(api.payload)
+        submitted = api.payload
+        if not isinstance(submitted, dict):
+            abort(400, description="Request body must be an object")
+        payload = {
+            field: submitted[field] for field in fixWikipageModel if field in submitted
+        }
+        if payload.get("wikicode") is False:
+            # The current UI sends false when using the wiki's text.
+            payload["wikicode"] = ""
+        if isinstance(payload.get("preferences"), dict):
+            payload["preferences"] = {
+                field: payload["preferences"][field]
+                for field in preferencesModel
+                if field in payload["preferences"]
+            }
+        set_defaults(fixWikipageModel, payload)
 
-        if "page" not in api.payload or not api.payload["page"]:
-            abort(400)
+        for field in ("page", "code", "fam"):
+            if not isinstance(payload.get(field), str) or not payload[field].strip():
+                abort(400, description=f"{field} must be a nonempty string")
+        if not isinstance(payload["wikicode"], str):
+            abort(400, description="wikicode must be a string")
+        if not isinstance(payload["preferences"]["addAccessDates"], bool):
+            abort(400, description="addAccessDates must be a boolean")
+        formats = payload["preferences"]["dateFormat"]
+        if not isinstance(formats, dict) or any(
+            not isinstance(value, str) or value not in {"mdy", "dmy", "numeric"}
+            for value in formats.values()
+        ):
+            abort(400, description="dateFormat must map wiki languages to date formats")
+        payload["preferences"]["dateFormat"] = {
+            **preferencesModel["dateFormat"].default,
+            **formats,
+        }
+        try:
+            check_text_size(payload["wikicode"])
+            if payload["wikicode"]:
+                check_work_items(mwparserfromhell.parse(payload["wikicode"]))
+        except WorkloadLimitError as error:
+            abort(413, description=str(error))
+        except UnicodeEncodeError:
+            abort(400, description="wikicode must contain valid Unicode")
 
-        result = fixWikipage.delay(
-            page=api.payload["page"],
-            fam=api.payload["fam"],
-            code=api.payload["code"],
-            wikicode=api.payload["wikicode"],
-            preferences=api.payload["preferences"],
+        result = fixWikipage.apply_async(
+            kwargs=payload,
+            # Celery includes this representation in events and structured logs.
+            kwargsrepr="{<submission redacted>}",
         )
         task_name = "fixWikipage"
         response = {

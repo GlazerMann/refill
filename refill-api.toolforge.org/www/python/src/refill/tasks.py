@@ -61,3 +61,6 @@ def revoke(self):
 
 
 TASK_MAPPING = {"fixWikipage": fixWikipage, "fail": fail, "revoke": revoke}
+
+# Keep page content in the result backend and out of the Celery log line.
+fixWikipage.resultrepr_maxsize = 1
