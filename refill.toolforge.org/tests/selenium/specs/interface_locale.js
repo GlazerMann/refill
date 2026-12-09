@@ -22,11 +22,16 @@ describe( 'Interface locale changes', () => {
 		await $( '.v-select:has(#interface-language-select)' ).click();
 		const options = await $( '[role="listbox"]' );
 		await options.waitForDisplayed();
-		await browser.execute( ( list ) => {
-			list.scrollTop = 0;
-			list.dispatchEvent( new Event( 'scroll' ) );
-		}, options );
-		await $( '//*[@role="option" and contains(., "ar - Arabic")]' ).click();
+		// Vuetify scrolls the open menu to the selected language, so keep
+		// scrolling to the top until the virtual list renders Arabic.
+		const arabic = $( '//*[@role="option" and contains(., "ar - Arabic")]' );
+		await browser.waitUntil( async () => {
+			await browser.execute( ( list ) => {
+				list.scrollTop = 0;
+			}, options );
+			return arabic.isExisting();
+		} );
+		await arabic.click();
 		await $( '#save-preferences-btn' ).click();
 
 		await expect( $( 'html' ) ).toHaveAttribute( 'dir', 'rtl' );
