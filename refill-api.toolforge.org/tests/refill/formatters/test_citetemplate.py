@@ -62,3 +62,31 @@ class TestCiteTemplate(unittest.TestCase):
             self.formatter.format(citation),
             "{{Cite web|first=Jane|last=Smith|editor=Editor}}",
         )
+
+    def test_single_component_author_and_editor_use_unsplit_parameters(self):
+        citation = Citation(authors=[["Jane"]], editors=[["", "Smith"]])
+        self.assertEqual(
+            self.formatter.format(citation),
+            "{{Cite web|author=Jane|editor=Smith}}",
+        )
+
+    def test_skips_empty_names_before_numbering(self):
+        citation = Citation(
+            authors=[[], ["Jane"], [" ", ""], ["Alex", "Smith"]],
+            editors=[" ", ["Taylor"], []],
+        )
+        self.assertEqual(
+            self.formatter.format(citation),
+            "{{Cite web|author1=Jane|first2=Alex|last2=Smith|editor=Taylor}}",
+        )
+
+    def test_mixed_and_malformed_author_and_editor_components_keep_numbering(self):
+        citation = Citation(
+            authors=[None, ["  Ada ", " Lovelace "], [None, "Plato"], [" "]],
+            editors=[["Grace", "Hopper"], 12, "  Aristotle  "],
+        )
+        self.assertEqual(
+            self.formatter.format(citation),
+            "{{Cite web|first1=Ada|last1=Lovelace|author2=Plato"
+            "|editor-first1=Grace|editor-last1=Hopper|editor2=Aristotle}}",
+        )
