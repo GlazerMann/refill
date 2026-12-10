@@ -1,6 +1,6 @@
 from datetime import date
 
-import dateparser
+from .publicationdate import parse_date
 
 
 class Citation:
@@ -157,10 +157,7 @@ class Citation:
         ftype = Citation.FIELDS[field]
 
         if ftype is date and type(value) is str:
-            d = dateparser.parse(value)
-            if not d:
-                raise ValueError("Invalid date {}".format(value))
-            return d.date()
+            return parse_date(value, allow_partial=field == "date")
         elif ftype is int and type(value) is str:
             if not value.isdigit():
                 raise ValueError("Invalid str of int {}".format(value))
