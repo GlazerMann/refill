@@ -87,3 +87,13 @@ test( 'long moved-block tooltips use safe clipping offsets', () => {
 	expect( html ).toContain( '[...]' );
 	expect( html ).not.toMatch( loneSurrogate );
 } );
+
+test( 'moved block and mark attributes remain distinct', () => {
+	const diff = new WikEdDiff();
+	const tokens = [ 'blockStart', 'blockColoredStart', 'markLeft', 'markLeftColored', 'markRight', 'markRightColored' ];
+	for ( const token of tokens ) {
+		const html = diff.htmlCustomize( diff.config.htmlCode[ token ], 7, 'Moved text' );
+		expect( html ).toMatch( /" title="[^"]*" id="wikEdDiff(?:Block|Mark)7" onmouseover="/ );
+		expect( html ).not.toContain( 'wikEdDiffBlock wikEdDiffBlock ' );
+	}
+} );
