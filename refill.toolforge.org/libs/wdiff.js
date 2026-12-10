@@ -488,12 +488,12 @@ var WikEdDiff = function () {
 			// reFill Change
 			'.wikEdRefillChange {' +
 			'font-weight: bold; background-color: #06752a; cursor: pointer; ' +
-			'color: #fff; border: 0; border-radius: 0.25em; padding: 0.2em 0.35em; ' +
+			'color: #fff; border: 0; border-radius: 0.25em; padding: 0.2em 1px; line-height: 1.15; ' +
 			'}' +
 
 			'.wikEdRefillError {' +
 			'font-weight: bold; background-color: #bb0000; cursor: pointer; ' +
-			'color: #fff; border: 0; border-radius: 0.25em; padding: 0.2em 0.35em; ' +
+			'color: #fff; border: 0; border-radius: 0.25em; padding: 0.2em 1px; line-height: 1.15; ' +
 			'} ' +
 			'.wikEdRefillChange:focus-visible, .wikEdRefillError:focus-visible {' +
 			'outline: 2px solid #222; outline-offset: 2px; ' +
