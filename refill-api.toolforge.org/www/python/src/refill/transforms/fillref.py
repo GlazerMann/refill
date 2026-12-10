@@ -11,11 +11,11 @@ from ..dataparsers import DefaultChain
 from ..formatters import CiteTemplate
 from ..models import Citation  # noqa: F401
 from ..utils import NoTitleError, Parser
-from ..utils.errors import MissingArchiveDateError
 from ..utils.archivepolicy import (
     DeprecatedArchiveError,
     reference_has_deprecated_archive,
 )
+from ..utils.errors import MissingArchiveDateError
 from .transform import Transform
 
 # Upper bound for fetching every reference of a page
