@@ -23,14 +23,13 @@ class FillRef(Transform):
         self.formatter = CiteTemplate(ctx=ctx)
 
     def apply(self, wikicode):
-        tags = wikicode.filter_tags()
+        tags, errored = self._filter_deprecated_refs(wikicode.filter_tags())
 
         futures = {}
 
         refCount = 0
         completeCount = 0
         processedCount = 0
-        errored = False
 
         self._ctx.reportProgress("SCANNING", 0, {})
         for tag in tags:
@@ -165,3 +164,24 @@ class FillRef(Transform):
                 "successful": False,
                 "error": NoTitleError(url),
             }
+
+    def _filter_deprecated_refs(self, tags):
+        from ..utils.archivepolicy import (
+            DeprecatedArchiveError,
+            reference_has_deprecated_archive,
+        )
+
+        remaining = []
+        errored = False
+        for tag in tags:
+            if (
+                str(tag.tag).lower() == "ref"
+                and not tag.self_closing
+                and tag.contents
+                and reference_has_deprecated_archive(tag.contents)
+            ):
+                self._record_error(tag, DeprecatedArchiveError())
+                errored = True
+            else:
+                remaining.append(tag)
+        return remaining, errored

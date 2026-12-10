@@ -10,12 +10,22 @@ from .errors import (  # noqa: F401
     UnknownError,
 )
 
-import requests as _requests
 import functools
+
+from requests import Session
+
+from .archivepolicy import reject_deprecated_archive
 
 from .useragent import USER_AGENT  # noqa: E402
 
-session = _requests.Session()
+
+class ArchiveAwareSession(Session):
+    def send(self, request, **kwargs):
+        reject_deprecated_archive(request.url)
+        return super().send(request, **kwargs)
+
+
+session = ArchiveAwareSession()
 session.headers["User-Agent"] = USER_AGENT
 
 # Ugly hack to set default timeouts
