@@ -18,8 +18,14 @@
 					<v-btn
 						id="bug-report-btn"
 						icon
-						href="https://en.wikipedia.org/wiki/Wikipedia_talk:ReFill">
+						:href="bugReportUrl">
 						<v-icon>bug_report</v-icon>
+					</v-btn>
+					<v-btn
+						id="talk-page-btn"
+						icon
+						href="https://en.wikipedia.org/wiki/Wikipedia_talk:ReFill">
+						<v-icon>chat_bubble</v-icon>
 					</v-btn>
 					<v-btn
 						id="source-code-btn"
@@ -46,10 +52,13 @@
 </template>
 
 <script>
+import { bugReportUrl } from './links';
+
 export default {
 	name: 'App',
 	data() {
 		return {
+			bugReportUrl
 		};
 	}
 };

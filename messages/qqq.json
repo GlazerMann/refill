@@ -37,7 +37,7 @@
 	"previewandsave": "Label of the result page button that opens the wiki's edit preview and save form.",
 	"report": "Title of the dialog for reporting a faulty suggested change.",
 	"report-manual-template-changeid": "Label for the change ID in the wikitext template shown in the report dialog.",
-	"report-manual-template-intro": "Introduction to the information the user can copy when reporting a faulty change.",
+	"report-manual-template-intro": "Introduction to the information the user can copy when reporting a faulty change. $1 is the URL of the bug tracker; [$1 text] makes the text a link to it.",
 	"report-manual-template-new": "Label for the new text in the wikitext template shown in the report dialog.",
 	"report-manual-template-old": "Label for the original text in the wikitext template shown in the report dialog.",
 	"report-manual-template-taskid": "Label for the task ID in the wikitext template shown in the report dialog.",
