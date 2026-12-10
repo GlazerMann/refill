@@ -2,6 +2,7 @@ import socket
 import unittest
 from unittest.mock import Mock, patch
 
+from refill.utils.archivepolicy import DeprecatedArchiveError
 from refill.utils.http import CitationHTTP, CitationHTTPError, _is_public
 from requests import Response
 from requests.exceptions import ConnectionError
@@ -54,6 +55,20 @@ class TestCitationHTTP(unittest.TestCase):
         self.assertEqual(send.call_args.args[0].url, last.url)
         self.assertTrue(send.call_args.kwargs["verify"])
         self.assertEqual(send.call_args.kwargs["proxies"], {})
+
+    def test_deprecated_archive_request_is_not_sent(self):
+        with patch.object(self.client._adapter, "send") as send:
+            with self.assertRaises(DeprecatedArchiveError):
+                self.client.get("https://archive.md/abc")
+        send.assert_not_called()
+
+    def test_redirect_to_deprecated_archive_is_not_sent(self):
+        first = response("https://example.org/source", 302, "https://archive.ph/abc")
+        with patch.object(self.client._adapter, "send", side_effect=[first]) as send:
+            with self.assertRaises(DeprecatedArchiveError):
+                self.client.get(first.url)
+        self.assertEqual(send.call_count, 1)
+        self.assertEqual(send.call_args.args[0].url, first.url)
 
     def test_connection_uses_vetted_address_and_preserves_hostname(self):
         from refill.utils.http import _PublicHTTPSConnection

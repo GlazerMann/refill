@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from refill.utils import Parser, Utils, session
+from refill.utils.http import CitationHTTP
 from refill.utils.parser import Parser as ParserImpl
 from refill.utils.useragent import USER_AGENT
 from refill.utils.utils import Utils as UtilsImpl
@@ -21,3 +22,6 @@ class TestUtilsPackage(unittest.TestCase):
         self.assertEqual(send.call_args.kwargs["timeout"], (5, 10))
         self.assertEqual(send.call_args.args[0].headers["User-Agent"], USER_AGENT)
         self.assertEqual(session.headers["User-Agent"], USER_AGENT)
+
+    def test_session_is_citation_http_client(self):
+        self.assertIsInstance(session, CitationHTTP)
