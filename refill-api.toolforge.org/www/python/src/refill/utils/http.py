@@ -36,6 +36,7 @@ def _is_public(address):
 
 
 class _PublicConnection:
+    # Overrides urllib3's private _new_conn() and reads its private attributes (urllib3 2.8.0). If an upgrade renames them, the public-address check is silently skipped. Recheck on upgrade.
     def _new_conn(self):
         deadline = time.monotonic() + self.timeout
         try:
@@ -84,6 +85,7 @@ class _PublicHTTPSConnection(_PublicConnection, HTTPSConnection):
     pass
 
 
+# urllib3 pools build connections from ConnectionCls.
 class _PublicHTTPPool(HTTPConnectionPool):
     ConnectionCls = _PublicHTTPConnection
 
@@ -93,6 +95,7 @@ class _PublicHTTPSPool(HTTPSConnectionPool):
 
 
 class _PublicAdapter(HTTPAdapter):
+    # Relies on requests and urllib3 internals (pool_classes_by_scheme). If they change, the public-address check is silently skipped. Recheck on upgrade.
     def init_poolmanager(self, connections, maxsize, block=False, **kwargs):
         super().init_poolmanager(connections, maxsize, block=block, **kwargs)
         self.poolmanager.pool_classes_by_scheme = {
