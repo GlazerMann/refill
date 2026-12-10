@@ -11,6 +11,7 @@ from ..dataparsers import DefaultChain
 from ..formatters import CiteTemplate
 from ..models import Citation  # noqa: F401
 from ..utils import NoTitleError, Parser
+from ..utils.errors import MissingArchiveDateError
 from .transform import Transform
 
 # Upper bound for fetching every reference of a page
@@ -149,6 +150,15 @@ class FillRef(Transform):
 
         # TODO: possible bug. result of time.time() is discarded; looks like leftover timing code. investigate and fix?
         time.time()
+
+        if (
+            err is None
+            and "title" in citation
+            and citation.isLocatable()
+            and "archiveurl" in citation
+            and "archivedate" not in citation
+        ):
+            err = MissingArchiveDateError(citation.url)
 
         if err:
             return {

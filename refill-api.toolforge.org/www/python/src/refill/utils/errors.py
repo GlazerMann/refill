@@ -11,6 +11,10 @@ class NoTitleError(Exception):
         self.type = "notitle"
 
 
+class MissingArchiveDateError(Exception):
+    pass
+
+
 # TODO: dead code. remove?
 class ErrorPageError(Exception):
     def __init__(self, url):
