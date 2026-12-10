@@ -2,24 +2,29 @@
 
 Rules for AI coding agents working in this repository. Humans are welcome to follow them too. For setup, running the app, and running the tests, see [README.md](README.md), especially its [Docker](README.md#docker) section.
 
-## Tests
+- Use a 1:1 source-file-to-test-file pattern, mirroring source directory structure in tests. Try not to create test files by topic, but rather by the filename of the file tested.
+- Use one line per paragraph in comments and README files; avoid excessive line breaks.
+- For tests of functions involving wikitext, the test should usually start with an input wikitext string, and usually end with / assert against an expected wikitext string, for readability. Prefer to assert against an entire expected wikitext string instead of asserting small pieces of it.
+- When adding or editing i18n messages, update both messages/en.json and messages/qqq.json; do not edit other locale files because a bot updates them.
+- When an AI agent generates multiple patches and PRs, prefer many small patches over a few medium or large ones to make human review easier. Prefer to address one issue per patch instead of combining issues in a patch.
 
-Use a 1:1 source-file-to-test-file pattern, with the test directories mirroring the source directories. Add new tests to the test file that matches the source file under test rather than creating a new standalone test file. For example, tests for `refill-api.toolforge.org/www/python/src/refill/transforms/fillref.py` go in `refill-api.toolforge.org/tests/refill/transforms/test_fillref.py`, and Selenium tests for `refill.toolforge.org/src/pages/Index.vue` go in `refill.toolforge.org/tests/selenium/specs/pages/Index.js`.
+## How to write the first commit message in a PR
 
-In tests of functions that take or return wikitext, put the input and expected output in clearly named `inputWikitext` and `expectedWikitext` variables, so readers can see at a glance what goes in and what should come out.
+- AI assistants must not add themselves as `Co-authored-by`; use an `Assisted-By` trailer instead.
+- Follow why/what format. For example:
+```
+PrimaryFileModified: 5-15 word descriptive summary
 
-## Formatting
+Why
+- Reason or benefit 1
+- Reason or benefit 2
 
-Write one line per paragraph in code comments, README files, and other documentation. Don't hard-wrap prose with extra line breaks.
-
-## Internationalization
-
-When adding or editing an interface message, update both `messages/en.json` and `messages/qqq.json` (the message documentation). Don't edit the other locale files in `messages/`; a bot updates them from translatewiki.net.
-
-## Patches and pull requests
-
-When generating several changes, prefer many small patches and pull requests over a few medium or large ones, so that each one is easy for a human to review.
-
-## Commit messages
-
-Don't add yourself as a `Co-authored-by` trailer. Use an `Assisted-By` trailer naming the tool and model instead, for example `Assisted-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+What
+- Thing changed 1
+- Thing changed 2
+```
+- PrimaryFileModified may be omitted from the commit summary if the patch affects multiple files relatively equally.
+- Don't take about tests much. Just mention that you added them in the "what" section.
+- Always mention UI changes. The reviewer wants to know exactly how a patch changes the UI.
+- If the commit affects wikitext generation, include one illustrative example that has inputWikitext, outputWikitextBeforePatch, and outputWikitextAfterPatch. Try to keep the example small, but have it illustrate every transformation affected by the patch.
+- When rebasing a PR or solving a PR merge conflict, prefer a `merge` commit, as opposed to `rebase` and `--force` push. This makes the PR history easier to read.
