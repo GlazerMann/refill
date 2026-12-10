@@ -11,6 +11,10 @@ from ..dataparsers import DefaultChain
 from ..formatters import CiteTemplate
 from ..models import Citation  # noqa: F401
 from ..utils import NoTitleError, Parser
+from ..utils.archivepolicy import (
+    DeprecatedArchiveError,
+    reference_has_deprecated_archive,
+)
 from .transform import Transform
 
 # Upper bound for fetching every reference of a page
@@ -43,6 +47,12 @@ class FillRef(Transform):
 
             citation = Parser.parse(tag.contents)
             if not citation:
+                continue
+
+            # Only flag refs that reFill would otherwise fill. Complete citations that it skips are left alone silently, so they don't add errors or keep cleanup templates like {{Bare URLs}} on the page.
+            if reference_has_deprecated_archive(tag.contents):
+                self._record_error(tag, DeprecatedArchiveError())
+                errored = True
                 continue
 
             refCount += 1

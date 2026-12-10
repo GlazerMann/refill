@@ -10,12 +10,13 @@ from .errors import (  # noqa: F401
     UnknownError,
 )
 
-import requests as _requests
 import functools
+
+from .archivepolicy import ArchiveAwareSession
 
 from .useragent import USER_AGENT  # noqa: E402
 
-session = _requests.Session()
+session = ArchiveAwareSession()
 session.headers["User-Agent"] = USER_AGENT
 
 # Ugly hack to set default timeouts

@@ -20,12 +20,11 @@ from .ris import RIS
 from .arxiv import ArXiv
 
 DefaultChain = [
+    ArchiveIs(),  # Reject deprecated links before any metadata lookup.
     ParseURL(),
     Download(),
     DetectDeadLink(),
     Title(),
-    # Archives
-    ArchiveIs(),  # archive.is and friends
     # Citoid
     Citoid(),
     # Data cleaning
@@ -38,4 +37,5 @@ DefaultChain = [
     JSTOR(),
     RIS(),
     ArXiv(),
+    ArchiveIs(),  # Also reject archive URLs introduced by metadata providers.
 ]
