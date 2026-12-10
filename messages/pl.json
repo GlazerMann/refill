@@ -5,11 +5,9 @@
 			"Woytecr"
 		]
 	},
-	"tagline": "Z łatwością rozpisz gołe przypisy",
-	"fixwikipage": "Napraw stronę",
-	"fixwikipage-page": "Nazwa strony",
-	"fixwikipage-code": "Kod",
 	"chancetoreview": "Będziesz mieć okazję zobaczyć zmiany przed ich zapisaniem.",
-	"yes": "Tak",
-	"no": "Nie"
+	"fixwikipage-code": "Kod",
+	"fixwikipage-page": "Nazwa strony",
+	"preferences-interface-language": "Język interfejsu",
+	"tagline": "Z łatwością rozpisz gołe przypisy"
 }
