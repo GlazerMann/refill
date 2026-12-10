@@ -31,7 +31,7 @@
 	"previewandsave": "Preview / Save",
 	"report": "Report A Problem",
 	"report-manual-template-changeid": "Change ID",
-	"report-manual-template-intro": "Did the tool suggest a faulty change? Please include the following information when reporting the issue:",
+	"report-manual-template-intro": "Did the tool suggest a faulty change? Please include the following information when [$1 reporting the issue]:",
 	"report-manual-template-new": "New Text",
 	"report-manual-template-old": "Old Text",
 	"report-manual-template-taskid": "Task ID",

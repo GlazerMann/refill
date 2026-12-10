@@ -11,7 +11,12 @@
 				<Change :change="changes[id]" />
 			</div>
 			<v-card-text>
-				{{ msg( 'report-manual-template-intro' ) }}
+				<template v-if="intro.linkText">
+					{{ intro.before }}<a :href="bugReportUrl">{{ intro.linkText }}</a>{{ intro.after }}
+				</template>
+				<template v-else>
+					{{ intro.before }}
+				</template>
 				<pre class="pshade">* '''{{ msg( 'report-manual-template-taskname' ) }}''' {{ taskName }}
 * '''{{ msg( 'report-manual-template-taskid' ) }}''' {{ taskId }}
 * '''{{ msg( 'report-manual-template-changeid' ) }}''' {{ id }}
@@ -24,6 +29,11 @@
 
 <script>
 import Change from './Change';
+import { bugReportUrl } from '../links';
+
+// Stands in for $1 so the [$1 link text] part of the message can be found and rendered as a link, without rendering translated text as HTML.
+const linkPlaceholder = '\uE000';
+const linkPattern = new RegExp( '\\[' + linkPlaceholder + ' ([^\\]]+)\\]' );
 
 export default {
 	components: {
@@ -36,9 +46,25 @@ export default {
 	},
 	data() {
 		return {
+			bugReportUrl,
 			dialog: false,
 			id: false
 		};
+	},
+	computed: {
+		// Translations without [$1 link text] show as plain text without a link.
+		intro() {
+			const text = this.msg( 'report-manual-template-intro', linkPlaceholder );
+			const match = text.match( linkPattern );
+			if ( !match ) {
+				return { before: text };
+			}
+			return {
+				before: text.slice( 0, match.index ),
+				linkText: match[ 1 ],
+				after: text.slice( match.index + match[ 0 ].length )
+			};
+		}
 	},
 	methods: {
 		// Called by the parent through $refs
