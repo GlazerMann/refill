@@ -487,13 +487,16 @@ var WikEdDiff = function () {
 
 			// reFill Change
 			'.wikEdRefillChange {' +
-			'font-weight: bold; background-color: #00bb00; cursor: pointer; ' +
-			'color: #eee; border-radius: 0.25em; padding: 0.2em 1px; ' +
+			'font-weight: bold; background-color: #06752a; cursor: pointer; ' +
+			'color: #fff; border: 0; border-radius: 0.25em; padding: 0.2em 1px; line-height: 1.15; ' +
 			'}' +
 
 			'.wikEdRefillError {' +
 			'font-weight: bold; background-color: #bb0000; cursor: pointer; ' +
-			'color: #eee; border-radius: 0.25em; padding: 0.2em 1px; ' +
+			'color: #fff; border: 0; border-radius: 0.25em; padding: 0.2em 1px; line-height: 1.15; ' +
+			'} ' +
+			'.wikEdRefillChange:focus-visible, .wikEdRefillError:focus-visible {' +
+			'outline: 2px solid #222; outline-offset: 2px; ' +
 			'}'
 	};
 
@@ -755,8 +758,8 @@ var WikEdDiff = function () {
 		'errorStart': '<div class="wikEdDiffError" title="Error: diff not consistent with versions!">',
 		'errorEnd': '</div>',
 
-		'refillChange': '<span class="wikEdRefillChange" data-id="{number}" title="reFill #{number}" onclick="window.refillChangeClickHandler({number})">&#128393;</span>',
-		'refillError': '<span class="wikEdRefillError" data-id="{number}" title="reFill #{number}" onclick="window.refillErrorClickHandler({number})">&#128393;</span>'
+		'refillChange': '<button type="button" class="wikEdRefillChange" data-id="{number}" aria-label="{title}" onclick="window.refillChangeClickHandler({number})">&#128393;</button>',
+		'refillError': '<button type="button" class="wikEdRefillError" data-id="{number}" aria-label="{title}" onclick="window.refillErrorClickHandler({number})">&#128393;</button>'
 	};
 
 	/*
@@ -3992,11 +3995,12 @@ var WikEdDiff = function () {
 
 			// Add reFill change marker
 			else if ( type === 'r' ) {
-				var markerType = fragments[fragment].markerType;
-				if ( markerType === 'c' ) {
-					html = this.htmlCustomize( this.config.htmlCode.refillChange, color, text );
-				} else if ( markerType === 'e' ) {
-					html = this.htmlCustomize( this.config.htmlCode.refillError, color, text );
+				var markerKey = { c: 'refillChange', e: 'refillError' }[fragments[fragment].markerType];
+				if ( markerKey ) {
+					var label = this.config.msg[markerKey];
+					html = this.htmlCustomize(
+						this.config.htmlCode[markerKey], color, label ? label( color ) : '#' + color
+					);
 				}
 			}
 
@@ -4048,7 +4052,7 @@ var WikEdDiff = function () {
 			title = this.htmlEscape( title );
 			title = title.replace( /\t/g, '&nbsp;&nbsp;');
 			title = title.replace( / {2}/g, '&nbsp;&nbsp;');
-			html = html.replace( /\{title\}/, title);
+			html = html.replace( /\{title\}/, function () { return title; });
 		}
 		return html;
 	};
