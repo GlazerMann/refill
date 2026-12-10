@@ -61,7 +61,8 @@ class TestDownload(unittest.TestCase):
         self.assertEqual(citation.raw["downloaded"].content, b"<title>Hel")
 
     @patch("refill.dataparsers.download.MAX_DOWNLOAD_SECONDS", 0.5)
-    def test_slowly_dripping_body_times_out(self):
+    @patch("refill.utils.http._is_public", return_value=True)
+    def test_slowly_dripping_body_times_out(self, _public):
         server = ThreadingHTTPServer(("127.0.0.1", 0), DripHandler)
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
