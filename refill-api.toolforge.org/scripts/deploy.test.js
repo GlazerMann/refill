@@ -568,6 +568,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 		'[ "$1" = "--namespace=tool-$TOOL_NAME" ] || exit 8',
 		'shift',
 		'if [ "$FAIL_ON" = "kubectl $1 $2" ]; then exit 7; fi',
+		'if [ "$1 $2" = "exec deployment/redis" ]; then printf "%s\\n" "${MOCK_REDIS_PING:-PONG}"; exit; fi',
 		'if [ "$1 $2" = "rollout restart" ] && [ "$(cat "$HOME/new-file")" != deployed ]; then exit 4; fi',
 		'if [ "$1 $2" = "get deployments" ] && [ "$3" = "-l" ]; then',
 		'  case "$5" in --field-selector=metadata.name=*) target=${5#--field-selector=metadata.name=};; *) echo "missing name field selector" >&2; exit 9;; esac',
@@ -624,7 +625,7 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 	assert.equal( fs.existsSync( captured ), false );
 	const restartCalls = fs.readFileSync( trace, 'utf8' );
 	assert.match( restartCalls, /rollout status deployment\/redis/ );
-	assert.match( restartCalls, /exec deployment\/redis .*redis-cli -h redis --raw ping/ );
+	assert.match( restartCalls, /exec deployment\/redis .*-- \/cnb\/lifecycle\/launcher -- sh -c .*redis-cli -h redis --raw ping/ );
 	assert.ok( restartCalls.indexOf( 'exec deployment/redis' ) < restartCalls.indexOf( 'rollout restart deployment/refill-worker' ) );
 	assert.match( restartCalls, /rollout restart deployment\/refill-worker/ );
 	assert.match( restartCalls, new RegExp( `rollout restart deployment/${ toolName }` ) );
@@ -656,7 +657,8 @@ test( `safely rebuilds managed infrastructure for ${ toolName }`, ( t ) => {
 		{ options: { LEGACY: 'yes' }, message: /Legacy deployments require a separate migration/ },
 		{ options: { FOREIGN_JOB: 'redis' }, message: /Managed Redis job not found/ },
 		{ options: { FAIL_ON: 'kubectl rollout status' }, message: /Redis did not pass its rollout/ },
-		{ options: { FAIL_ON: 'kubectl exec deployment/redis' }, message: /Redis did not pass its rollout or authenticated ping/ }
+		{ options: { FAIL_ON: 'kubectl exec deployment/redis' }, message: /Redis did not pass its rollout or authenticated ping/ },
+		{ options: { MOCK_REDIS_PING: 'NOAUTH Authentication required.' }, message: /authenticated ping; refusing to replace files\.\nNOAUTH Authentication required\./ }
 	] ) {
 		write( home, 'old-file', 'preserve on mismatch' );
 		write( home, 'new-file', 'preserve before preflight' );
