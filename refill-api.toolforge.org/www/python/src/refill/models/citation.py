@@ -8,6 +8,7 @@ class Citation:
         "type": str,
         "url": str,
         "title": str,
+        "chapter": str,
         "date": date,
         "accessdate": date,
         "year": int,
