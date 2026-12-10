@@ -112,6 +112,12 @@ describe( 'Results page with a citation that couldn\'t be expanded (red pencil i
 } );
 
 describe( 'Results page task failures', () => {
+	it( 'explains a 404 from the initial status stream', async () => {
+		await browser.url( '/result/fixWikipage/expired-id' );
+		await expect( $( '.progress-description' ) ).toHaveText(
+			'This task is no longer available. Submit the page again to start a new task.'
+		);
+	} );
 	it( 'shows actionable redirect and unexpected error messages', async () => {
 		const stream = await browser.mock( '**/statusStream/fixWikipage/*' );
 		const cases = [
@@ -128,20 +134,31 @@ describe( 'Results page task failures', () => {
 				description: 'The task failed with ValueError. Please report this problem and include task ID test-id.'
 			},
 			{
+				info: { error: { code: 'task-unavailable' } },
+				description: 'This task is no longer available. Submit the page again to start a new task.'
+			},
+			{
 				info: {},
 				description: 'The task failed without error details. Please report this problem and include task ID test-id.'
 			}
 		];
 
-		for ( const testCase of cases ) {
-			stream.respond(
-				[ { state: 'FAILURE', info: testCase.info }, { flag: 'END' } ],
-				{ headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } }
-			);
-			await browser.url( '/result/fixWikipage/test-id' );
-			await expect( $( '.progress-description' ) ).toHaveText( testCase.description );
+		try {
+			for ( const testCase of cases ) {
+				stream.respond(
+					[ { state: 'FAILURE', info: testCase.info }, { flag: 'END' } ],
+					{
+						fetchResponse: false,
+						statusCode: 200,
+						headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }
+					}
+				);
+				await browser.url( '/result/fixWikipage/test-id' );
+				await expect( $( '.progress-description' ) ).toHaveText( testCase.description );
+			}
+		} finally {
+			await stream.restore();
 		}
-		await stream.restore();
 	} );
 } );
 
@@ -180,15 +197,14 @@ describe( 'Results page streaming progress', () => {
 		const script = await browser.addInitScript( ( port ) => {
 			const open = XMLHttpRequest.prototype.open;
 			XMLHttpRequest.prototype.open = function ( method, url, ...args ) {
-				const target = typeof url === 'string' && url.includes( '/statusStream/' ) ?
+				const target = typeof url === 'string' && url.endsWith( '/statusStream/fixWikipage/stream-test-id' ) ?
 					'http://127.0.0.1:' + port + '/stream' : url;
 				return open.call( this, method, target, ...args );
 			};
 		}, server.address().port );
 
 		try {
-			await browser.url( '/result.php?page=Example&wiki=en' );
-			await browser.waitUntil( async () => ( await browser.getUrl() ).includes( '/result/fixWikipage/' ) );
+			await browser.url( '/result/fixWikipage/stream-test-id' );
 			await expect( $( '.progress-wrapper' ) ).toHaveText( expect.stringContaining( 'not final' ) );
 			await expect( $( '#result-wikicode' ) ).toHaveValue( 'Updated text' );
 

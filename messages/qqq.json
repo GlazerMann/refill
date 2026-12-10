@@ -63,6 +63,7 @@
 	"tagline": "A brief explanation of the tool's purpose. This is displayed below its name on the main page of the tool. Please keep it concise.",
 	"task-error-missing-page": "Shown when the requested wiki page does not exist.",
 	"task-error-redirect": "Shown when the requested wiki page is a redirect and cannot be fetched.",
+	"task-error-task-unavailable": "Shown when a task becomes unavailable while the results screen is receiving updates.",
 	"task-error-unexpected": "Shown for an unexpected task failure. $1 is the exception type and $2 is the task ID for a bug report.",
 	"task-error-unknown": "Shown when a failed task has no error details. $1 is the task ID for a bug report.",
 	"taskinfo": "Heading of the task information section on the result page.",

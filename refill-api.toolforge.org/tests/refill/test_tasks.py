@@ -1,5 +1,7 @@
 import unittest
-from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from unittest.mock import Mock, patch
 
 from celery.exceptions import Ignore
 from refill import tasks
@@ -32,7 +34,9 @@ class TestTasks(unittest.TestCase):
         site.assert_called_once_with(fam="wikipedia", code="en")
         page.assert_called_once_with(site.return_value, "Example")
         page.return_value.get.assert_not_called()
-        context.return_value.attachPage.assert_called_once_with(page.return_value)
+        context.return_value.attachPage.assert_called_once_with(
+            page.return_value, allow_missing_revision=True
+        )
         context.return_value.setPreferences.assert_called_once_with(
             {"addAccessDates": True}
         )
@@ -48,6 +52,65 @@ class TestTasks(unittest.TestCase):
             ],
         )
         self.assertEqual(merge.call_count, 2)
+        context.return_value.executor.shutdown.assert_called_once_with(
+            wait=False, cancel_futures=True
+        )
+
+    def test_task_returns_with_stalled_citation_and_external_workers(self):
+        blocked = {"reference": Event(), "external": Event()}
+        release = Event()
+        parser = Mock()
+
+        def provide_title(citation):
+            name = citation.url.rsplit("/", 1)[-1]
+            if name in blocked:
+                blocked[name].set()
+                release.wait(5)
+            citation.title = "Fetched title"
+
+        parser.apply.side_effect = provide_title
+        page = Mock(return_value="Example")
+        page.site.lang = "en"
+        inputWikitext = (
+            "<ref>https://example.org/fast</ref>"
+            "<ref>https://example.org/reference</ref> https://example.org/external"
+        )
+        expectedWikitext = (
+            "<ref>{{Cite web|url=https://example.org/fast|title=Fetched title}}</ref>"
+            "<ref>https://example.org/reference</ref> https://example.org/external"
+        )
+        with (
+            patch("refill.tasks.pywikibot.Site"),
+            patch("refill.tasks.pywikibot.Page", return_value=page),
+            patch.object(tasks.fixWikipage, "update_state"),
+            patch("refill.transforms.fillref.DefaultChain", [parser]),
+            patch("refill.transforms.fillexternal.DefaultChain", [parser]),
+            patch("refill.transforms.fillref.FILL_TIMEOUT_SECONDS", 0.5),
+            patch("refill.transforms.fillexternal.FILL_TIMEOUT_SECONDS", 0.5),
+            ThreadPoolExecutor(max_workers=1) as worker,
+        ):
+            job = worker.submit(
+                tasks.fixWikipage.run, "Example", wikicode=inputWikitext
+            )
+            try:
+                for started in blocked.values():
+                    self.assertTrue(started.wait(2))
+                result = job.result(timeout=2)
+                self.assertEqual(result["overall"]["percentage"], 1)
+                self.assertEqual(len(result["changes"]), 1)
+                self.assertEqual(
+                    [error["type"] for error in result["errors"]],
+                    ["TimeoutError", "TimeoutError"],
+                )
+                self.assertIn(
+                    "<ref>RFLe0LFRhttps://example.org/reference</ref>",
+                    result["markedWikicode"],
+                )
+                self.assertEqual(result["wikicode"], expectedWikitext)
+            finally:
+                release.set()
+        self.assertEqual(len(result["changes"]), 1)
+        self.assertEqual(len(result["errors"]), 2)
 
     @patch("refill.tasks.FillExternal")
     @patch("refill.tasks.FillRef")

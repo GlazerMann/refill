@@ -217,7 +217,7 @@ export default {
 		},
 		failureDescription() {
 			const error = ( this.task.info && this.task.info.error ) || {};
-			if ( error.code === 'redirect' || error.code === 'missing-page' ) {
+			if ( [ 'redirect', 'missing-page', 'task-unavailable' ].includes( error.code ) ) {
 				return this.msg( 'task-error-' + error.code );
 			}
 			if ( error.code === 'unexpected' && typeof error.type === 'string' && error.type ) {
@@ -251,7 +251,12 @@ export default {
 			} );
 			this.activeStream = markRaw( stream );
 			let receivedFrame = false;
-			stream.node( '{state info}', ( node ) => {
+			stream.start( ( status ) => {
+				if ( this.activeStream === stream && status === 404 ) {
+					this.stopStream();
+					this.updateResult( { state: 'FAILURE', info: { error: { code: 'task-unavailable' } } } );
+				}
+			} ).node( '{state info}', ( node ) => {
 				if ( this.activeStream !== stream || terminal.has( this.state ) ) {
 					return;
 				}
