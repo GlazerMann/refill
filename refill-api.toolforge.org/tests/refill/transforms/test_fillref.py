@@ -346,7 +346,7 @@ class TestFillRef(ContextTestCase):
             f"<ref>RFLe0LFR{bad}</ref>"
             "<REF>RFLc0LFR{{Cite web|url=https://example.org/good|title=Good}}</REF>",
         )
-        self.assertEqual(self.context.errors[0]["type"], "ValueError")
+        self.assertEqual(self.context.errors[0]["type"], "MissingArchiveDateError")
 
     def test_html_and_citoid_rewrites_preserve_the_failed_reference(self):
         web = "https://example.com/report"
