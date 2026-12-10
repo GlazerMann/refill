@@ -1,15 +1,11 @@
-# TODO: dead code. remove unused imports (re, urlparse, Citation)?
-import re  # noqa: F401
 import time
 import traceback
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from concurrent.futures import as_completed
 from datetime import date
-from urllib.parse import urlparse  # noqa: F401
 
 from ..dataparsers import DefaultChain
 from ..formatters import CiteTemplate
-from ..models import Citation  # noqa: F401
 from ..utils import NoTitleError, Parser
 from ..utils.archivepolicy import (
     DeprecatedArchiveError,
@@ -38,14 +34,21 @@ class FillRef(Transform):
 
         self._ctx.reportProgress("SCANNING", 0, {})
         for tag in tags:
-            if tag.tag != "ref" or tag.self_closing or not tag.contents:
+            if str(tag.tag).lower() != "ref" or tag.self_closing or not tag.contents:
                 continue
 
             if "Retrieved" in tag.contents:
                 # Do not touch such citations
                 continue
 
-            citation = Parser.parse(tag.contents)
+            try:
+                citation = Parser.parse(tag.contents)
+            except (TypeError, ValueError) as error:
+                self._record_error(tag, error)
+                refCount += 1
+                processedCount += 1
+                errored = True
+                continue
             if not citation:
                 continue
 
@@ -58,6 +61,9 @@ class FillRef(Transform):
             refCount += 1
 
             futures[self._ctx.executor.submit(self._fulfill, citation)] = tag
+
+        if processedCount:
+            self._reportFetchProgress(processedCount, refCount, completeCount)
 
         deadline = time.monotonic() + FILL_TIMEOUT_SECONDS
         try:
