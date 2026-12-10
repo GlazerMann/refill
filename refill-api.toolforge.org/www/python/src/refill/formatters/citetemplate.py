@@ -89,13 +89,22 @@ class CiteTemplate(Formatter):
         para = "editor" if field == "editors" else "author"
         multiprefix = "editor-" if field == "editors" else ""
 
-        if field not in citation:
-            return ""
-        elif len(citation[field]) > 1:
-            for index, name in enumerate(citation[field]):
-                self._generateAuthor(template, name, para, multiprefix, index + 1)
-        else:
-            self._generateAuthor(template, citation[field][0], para, multiprefix)
+        names = [self._normalizeName(name) for name in citation[field]]
+        names = [name for name in names if name]
+        for index, name in enumerate(names, start=1):
+            self._generateAuthor(
+                template, name, para, multiprefix, index if len(names) > 1 else None
+            )
+
+    @staticmethod
+    def _normalizeName(name):
+        if isinstance(name, list):
+            first, last = (
+                part.strip() if isinstance(part, str) else ""
+                for part in (name + ["", ""])[:2]
+            )
+            return (first, last) if first and last else first or last
+        return name.strip() if isinstance(name, str) else ""
 
     def _fragment_editors(self, template, citation):
         return self._fragment_authors(template, citation, field="editors")
@@ -105,7 +114,7 @@ class CiteTemplate(Formatter):
     ):
         istr = str(index) if index else ""
 
-        if type(name) is list:
+        if isinstance(name, tuple):
             template.add(multiprefix + "first" + istr, name[0])
             template.add(multiprefix + "last" + istr, name[1])
         else:
