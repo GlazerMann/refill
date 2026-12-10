@@ -65,7 +65,6 @@
 									<v-textarea
 										id="wikicode-textarea"
 										v-model="wikicode"
-										variant="underlined"
 										:label="msg( 'fixwikicode-wikicode' )"
 										@focus="onWikicodeFocus"
 									/>

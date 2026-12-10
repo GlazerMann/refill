@@ -24,6 +24,10 @@ const vuetify = createVuetify( {
 	defaults: {
 		VBtn: {
 			style: 'text-transform: uppercase; letter-spacing: 0.0892857143em; font-size: 0.875rem; font-weight: 500;'
+		},
+		// Outline textareas on all four sides so their edges are visible.
+		VTextarea: {
+			variant: 'outlined'
 		}
 	},
 	icons: {

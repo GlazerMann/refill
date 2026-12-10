@@ -70,7 +70,6 @@
 				v-model="wikicode"
 				:readonly="state !== 'SUCCESS'"
 				rows="10"
-				variant="outlined"
 			/>
 
 			<ChangeDetails
