@@ -55,6 +55,17 @@ describe( 'Results page with a citation that was expanded (green pencil icon)', 
 		await expect( progress ).toHaveText( expect.stringContaining( 'Success' ) );
 	} );
 
+	it( 'applies editor spacing and monospace text to the result textarea', async () => {
+		const editor = await $( '.result-wikicode-editor textarea' );
+		await editor.waitForExist();
+		const styles = await browser.execute( ( element ) => {
+			const style = getComputedStyle( element );
+			return { font: style.fontFamily, minHeight: style.minHeight };
+		}, editor );
+		await expect( styles.font ).toBe( 'monospace' );
+		await expect( styles.minHeight ).toBe( '400px' );
+	} );
+
 	it( 'produces a diff with WikEdDiff', async () => {
 		const diffInserts = await $$( '.wikEdDiffInsert' );
 		await expect( diffInserts.length ).toBeGreaterThan( 0 );

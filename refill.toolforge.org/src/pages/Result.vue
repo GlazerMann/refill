@@ -68,6 +68,7 @@
 			<v-textarea
 				id="result-wikicode"
 				v-model="wikicode"
+				class="result-wikicode-editor"
 				:readonly="state !== 'SUCCESS'"
 				rows="10"
 				variant="outlined"
@@ -364,11 +365,9 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.md-input-container textarea {
-	transition: all 0s;
-	font-family: monospace !important;
+.result-wikicode-editor :deep(textarea) {
+	font-family: monospace;
 	min-height: 400px;
-	overflow: scroll !important;
 }
 .icon-wrapper {
 	position: relative;
