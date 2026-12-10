@@ -128,7 +128,6 @@
 			target="_blank">
 			<textarea
 				id="wpTextbox1"
-				type="hidden"
 				name="wpTextbox1"
 				:value="wikicode" />
 			<input

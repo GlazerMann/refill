@@ -1,5 +1,5 @@
 <template>
-	<div id="app">
+	<div>
 		<v-app>
 			<v-toolbar
 				id="app-header"

@@ -723,31 +723,31 @@ var WikEdDiff = function () {
 
 		'blockStart':
 			'<span class="wikEdDiffBlock"' +
-			'title="{title}" id="wikEdDiffBlock{number}"' +
-			'onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');">',
+			' title="{title}" id="wikEdDiffBlock{number}"' +
+			' onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');">',
 		'blockColoredStart':
-			'<span class="wikEdDiffBlock wikEdDiffBlock wikEdDiffBlock{number}"' +
-			'title="{title}" id="wikEdDiffBlock{number}"' +
-			'onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');">',
+			'<span class="wikEdDiffBlock wikEdDiffBlock{number}"' +
+			' title="{title}" id="wikEdDiffBlock{number}"' +
+			' onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');">',
 		'blockEnd': '</span>',
 
 		'markLeft':
 			'<span class="wikEdDiffMarkLeft{nounicode}"' +
-			'title="{title}" id="wikEdDiffMark{number}"' +
-			'onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');"></span>',
+			' title="{title}" id="wikEdDiffMark{number}"' +
+			' onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');"></span>',
 		'markLeftColored':
 			'<span class="wikEdDiffMarkLeft{nounicode} wikEdDiffMark wikEdDiffMark{number}"' +
-			'title="{title}" id="wikEdDiffMark{number}"' +
-			'onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');"></span>',
+			' title="{title}" id="wikEdDiffMark{number}"' +
+			' onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');"></span>',
 
 		'markRight':
 			'<span class="wikEdDiffMarkRight{nounicode}"' +
-			'title="{title}" id="wikEdDiffMark{number}"' +
-			'onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');"></span>',
+			' title="{title}" id="wikEdDiffMark{number}"' +
+			' onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');"></span>',
 		'markRightColored':
 			'<span class="wikEdDiffMarkRight{nounicode} wikEdDiffMark wikEdDiffMark{number}"' +
-			'title="{title}" id="wikEdDiffMark{number}"' +
-			'onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');"></span>',
+			' title="{title}" id="wikEdDiffMark{number}"' +
+			' onmouseover="wikEdDiffBlockHandler(undefined, this, \'mouseover\');"></span>',
 
 		'newline': '<span class="wikEdDiffNewline">\n</span>',
 		'tab': '<span class="wikEdDiffTab"><span class="wikEdDiffTabSymbol"></span>\t</span>',
