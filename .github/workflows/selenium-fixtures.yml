@@ -1,0 +1,29 @@
+name: Fixture-backed Selenium tests
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Install dependencies
+        working-directory: refill.toolforge.org
+        run: npm ci
+      - name: Run the fixture-backed suite
+        working-directory: refill.toolforge.org
+        run: npm run test:selenium:fixtures

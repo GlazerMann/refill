@@ -38,6 +38,8 @@ Run `docker compose up --build --wait` from the repository root to start the fro
 
 To run the Selenium tests, install Node.js 26 and Chrome, then run `npm ci` and `npm test` in `refill.toolforge.org`. The Docker frontend is configured to call the local backend. Stop the stack with `docker compose down`.
 
+To run the fixture-backed Selenium suite, run `npm ci` and `npm run test:selenium:fixtures` in `refill.toolforge.org`. Install Docker with Compose, Node.js 26, and Chrome. The command starts and stops its own Compose stack and needs localhost ports 5000 and 8087 free. The worker uses fixed wiki and citation responses. GitHub Actions runs this suite in a separate workflow on pull requests and pushes to master. The existing live Selenium workflow still runs alongside it.
+
 ## Links
 
 * Documentation for developers:

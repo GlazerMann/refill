@@ -12,7 +12,8 @@
 		"lint:fix": "eslint src scripts tests/jest --fix",
 		"deploy": "node scripts/deploy.js",
 		"test:jest": "jest tests/jest",
-		"test": "wdio run wdio.conf.js"
+		"test": "wdio run wdio.conf.js",
+		"test:selenium:fixtures": "bash tests/selenium/run-fixtures.sh"
 	},
 	"dependencies": {
 		"axios": "^1.21.1",
