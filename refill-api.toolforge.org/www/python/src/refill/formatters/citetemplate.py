@@ -53,11 +53,14 @@ class CiteTemplate(Formatter):
     def __init__(self, ctx: Context = None):
         super().__init__(ctx)
 
-    def format(self, citation: Citation):
-        tname = CiteTemplate.TEMPLATE_FALLBACK.get(
+    @staticmethod
+    def template_name(citation: Citation):
+        return CiteTemplate.TEMPLATE_FALLBACK.get(
             citation.type, CiteTemplate.TEMPLATE_FALLBACK["default"]
         )
-        template = Template(tname)
+
+    def format(self, citation: Citation):
+        template = Template(self.template_name(citation))
 
         for fragment in CiteTemplate.ORDER:
             func = getattr(self, "_fragment_" + fragment, None)
@@ -79,7 +82,9 @@ class CiteTemplate(Formatter):
         self._fragment_date(template, citation, field="archivedate")
 
     def _fragment_accessdate(self, template, citation):
-        self._fragment_date(template, citation, field="accessdate")
+        # A generated access date belongs to a URL.
+        if "url" in citation or citation.isOriginal("accessdate"):
+            self._fragment_date(template, citation, field="accessdate")
 
     def _fragment_deadurl(self, template, citation):
         if "archiveurl" in citation:
