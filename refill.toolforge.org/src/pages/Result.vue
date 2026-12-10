@@ -367,12 +367,6 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.md-input-container textarea {
-	transition: all 0s;
-	font-family: monospace !important;
-	min-height: 400px;
-	overflow: scroll !important;
-}
 .icon-wrapper {
 	position: relative;
 	display: inline-block;
