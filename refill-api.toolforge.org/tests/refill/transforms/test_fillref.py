@@ -1,11 +1,13 @@
 import threading
 import time
+from copy import deepcopy
 from datetime import date
+from itertools import count
 from unittest.mock import Mock, patch
 
 from refill.models import Citation
 from refill.transforms import FillRef
-from refill.utils import NoTitleError, Utils
+from refill.utils import NoTitleError, Parser, Utils
 
 from ._helpers import ContextTestCase
 
@@ -224,3 +226,120 @@ class TestFillRef(ContextTestCase):
         with patch("refill.transforms.fillref.DefaultChain", []):
             result = transform._fulfill(citation)
         self.assertIsInstance(result["error"], NoTitleError)
+
+    def test_reports_only_marked_rewrites_and_errors_in_progress(self):
+        task = Mock()
+        snapshots = []
+        task.update_state.side_effect = lambda *, state, meta: snapshots.append(
+            deepcopy(meta)
+        )
+        self.context.attachTask(task)
+        good = "[https://example.org/good Good]"
+        bad = "[https://example.org/bad Bad]"
+        inputWikitext = f"<ref>{good}</ref><ref>{bad}</ref>"
+        transform = FillRef(self.context)
+        real_format = transform.formatter.format
+        collector_thread = threading.get_ident()
+
+        def format_citation(citation):
+            self.assertEqual(threading.get_ident(), collector_thread)
+            if citation.url.endswith("/bad"):
+                raise ValueError("Formatter failed")
+            return real_format(citation)
+
+        with (
+            patch("refill.transforms.fillref.DefaultChain", []),
+            patch("refill.models.context.monotonic", side_effect=count()),
+            patch.object(transform.formatter, "format", side_effect=format_citation),
+        ):
+            self.apply(transform, inputWikitext)
+
+        fetching = [
+            meta
+            for meta in snapshots
+            if meta["transforms"].get("FillRef", {}).get("state") == "FETCHING"
+        ]
+        self.assertTrue(fetching)
+        for meta in fetching:
+            finished = round(meta["transforms"]["FillRef"]["percentage"] * 2)
+            self.assertEqual(len(meta["changes"]) + len(meta["errors"]), finished)
+            for index, change in enumerate(meta["changes"]):
+                self.assertIn(
+                    f'<ref>RFLc{index}LFR{change["new"]}</ref>', meta["markedWikicode"]
+                )
+                self.assertEqual(change["old"], good)
+            for index, error in enumerate(meta["errors"]):
+                self.assertEqual(error["type"], "ValueError")
+                self.assertIn(f"<ref>RFLe{index}LFR{bad}</ref>", meta["markedWikicode"])
+            self.assertEqual(
+                Utils.unmarkWikicode(meta["markedWikicode"]), meta["wikicode"]
+            )
+        result = self.context.getResult()
+        self.assertEqual(len(result["changes"]), 1)
+        self.assertEqual(len(result["errors"]), 1)
+
+    def test_parse_error_preserves_reference_and_keeps_processing(self):
+        bad = "https://example.org/bad"
+        inputWikitext = f"<ref>{bad}</ref><ref>[https://example.org/good Good]</ref>"
+        expectedWikitext = (
+            f"<ref>RFLe0LFR{bad}</ref>"
+            "<ref>RFLc0LFR{{Cite web|url=https://example.org/good|title=Good}}</ref>"
+        )
+        with (
+            patch("refill.transforms.fillref.DefaultChain", []),
+            self.reject_bad_reference(bad),
+        ):
+            result = self.apply(FillRef(self.context), inputWikitext)
+        self.assertEqual(result, expectedWikitext)
+        self.assertEqual(self.context.errors[0]["type"], "ValueError")
+
+    def test_progress_counts_parse_errors_before_fetches_finish(self):
+        transform = FillRef(self.context)
+        bad = "https://example.org/bad"
+        good = "[https://example.org/good Good]"
+        inputWikitext = f"<ref>{bad}</ref><ref>{good}</ref>"
+        with (
+            patch("refill.transforms.fillref.DefaultChain", []),
+            self.reject_bad_reference(bad),
+            patch.object(
+                self.context, "reportProgress", wraps=self.context.reportProgress
+            ) as progress,
+        ):
+            self.apply(transform, inputWikitext)
+
+        self.assertEqual(
+            [
+                call.args[1:]
+                for call in progress.call_args_list
+                if call.args[0] == "FETCHING"
+            ],
+            [(0.5, {"count": 0}), (1.0, {"count": 1})],
+        )
+
+    @staticmethod
+    def reject_bad_reference(bad):
+        parse = Parser.parse
+
+        def parse_reference(contents):
+            if str(contents) == bad:
+                raise ValueError("fixture parse failure")
+            return parse(contents)
+
+        return patch.object(Parser, "parse", side_effect=parse_reference)
+
+    def test_malformed_webarchive_date_keeps_other_references_moving(self):
+        bad = (
+            "[https://example.org/bad Bad] "
+            "{{Webarchive|url=https://web.archive.org/example|date=not-a-date}}"
+        )
+        text = f"<ref>{bad}</ref><REF>[https://example.org/good Good]</REF>"
+        with patch("refill.transforms.fillref.DefaultChain", []):
+            result = self.apply(FillRef(self.context), text)
+        self.assertEqual(
+            result,
+            f"<ref>RFLe0LFR{bad}</ref>"
+            "<REF>RFLc0LFR{{Cite web|url=https://example.org/good|title=Good}}</REF>",
+        )
+        self.assertIn(
+            self.context.errors[0]["type"], {"ValueError", "MissingArchiveDateError"}
+        )
