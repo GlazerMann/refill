@@ -1,8 +1,13 @@
 import unittest
 from unittest.mock import patch
 
-from refill.utils import ArchiveAwareSession
-from refill.utils.archivepolicy import DeprecatedArchiveError, is_deprecated_archive
+import mwparserfromhell
+from refill.utils.archivepolicy import (
+    ArchiveAwareSession,
+    DeprecatedArchiveError,
+    is_deprecated_archive,
+    reference_has_deprecated_archive,
+)
 from requests import Response
 from requests.adapters import HTTPAdapter
 
@@ -56,9 +61,6 @@ class TestArchivePolicy(unittest.TestCase):
             self.assertEqual(send.call_args.args[0].url, "https://example.org/source")
 
     def test_reference_scan_recognizes_url_parameters_in_markup(self):
-        import mwparserfromhell
-        from refill.utils.archivepolicy import reference_has_deprecated_archive
-
         for source in (
             "{{Cite web|url=//archive.today/abc|title=Title}}",
             "{{Cite web|archive-url=//archive.today/abc|title=Title}}",

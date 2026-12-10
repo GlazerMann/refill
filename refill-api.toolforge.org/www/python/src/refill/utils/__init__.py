@@ -12,18 +12,9 @@ from .errors import (  # noqa: F401
 
 import functools
 
-from requests import Session
-
-from .archivepolicy import reject_deprecated_archive
+from .archivepolicy import ArchiveAwareSession
 
 from .useragent import USER_AGENT  # noqa: E402
-
-
-class ArchiveAwareSession(Session):
-    def send(self, request, **kwargs):
-        reject_deprecated_archive(request.url)
-        return super().send(request, **kwargs)
-
 
 session = ArchiveAwareSession()
 session.headers["User-Agent"] = USER_AGENT

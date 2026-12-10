@@ -11,6 +11,10 @@ from ..dataparsers import DefaultChain
 from ..formatters import CiteTemplate
 from ..models import Citation  # noqa: F401
 from ..utils import NoTitleError, Parser
+from ..utils.archivepolicy import (
+    DeprecatedArchiveError,
+    reference_has_deprecated_archive,
+)
 from .transform import Transform
 
 # Upper bound for fetching every reference of a page
@@ -23,13 +27,14 @@ class FillRef(Transform):
         self.formatter = CiteTemplate(ctx=ctx)
 
     def apply(self, wikicode):
-        tags, errored = self._filter_deprecated_refs(wikicode.filter_tags())
+        tags = wikicode.filter_tags()
 
         futures = {}
 
         refCount = 0
         completeCount = 0
         processedCount = 0
+        errored = False
 
         self._ctx.reportProgress("SCANNING", 0, {})
         for tag in tags:
@@ -42,6 +47,12 @@ class FillRef(Transform):
 
             citation = Parser.parse(tag.contents)
             if not citation:
+                continue
+
+            # Only flag refs that reFill would otherwise fill. Complete citations that it skips are left alone silently, so they don't add errors or keep cleanup templates like {{Bare URLs}} on the page.
+            if reference_has_deprecated_archive(tag.contents):
+                self._record_error(tag, DeprecatedArchiveError())
+                errored = True
                 continue
 
             refCount += 1
@@ -164,24 +175,3 @@ class FillRef(Transform):
                 "successful": False,
                 "error": NoTitleError(url),
             }
-
-    def _filter_deprecated_refs(self, tags):
-        from ..utils.archivepolicy import (
-            DeprecatedArchiveError,
-            reference_has_deprecated_archive,
-        )
-
-        remaining = []
-        errored = False
-        for tag in tags:
-            if (
-                str(tag.tag).lower() == "ref"
-                and not tag.self_closing
-                and tag.contents
-                and reference_has_deprecated_archive(tag.contents)
-            ):
-                self._record_error(tag, DeprecatedArchiveError())
-                errored = True
-            else:
-                remaining.append(tag)
-        return remaining, errored
