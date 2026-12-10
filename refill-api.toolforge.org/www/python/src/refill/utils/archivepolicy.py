@@ -2,8 +2,6 @@
 
 from urllib.parse import urlsplit
 
-from requests import Session
-
 ARCHIVE_TODAY_DOMAINS = frozenset(
     {
         "archive.today",
@@ -39,14 +37,6 @@ def is_deprecated_archive(url):
 def reject_deprecated_archive(url):
     if is_deprecated_archive(url):
         raise DeprecatedArchiveError()
-
-
-class ArchiveAwareSession(Session):
-    """A requests Session that refuses to contact deprecated archives, including via redirects."""
-
-    def send(self, request, **kwargs):
-        reject_deprecated_archive(request.url)
-        return super().send(request, **kwargs)
 
 
 def reference_has_deprecated_archive(contents):
