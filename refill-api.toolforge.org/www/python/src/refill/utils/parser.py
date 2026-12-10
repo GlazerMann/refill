@@ -1,3 +1,4 @@
+import dateparser
 import mwparserfromhell
 from mwparserfromhell.nodes.external_link import ExternalLink
 from mwparserfromhell.nodes.template import Template
@@ -69,8 +70,16 @@ class Parser:
                     found_archive = True
                     if node.has("url"):
                         citation.archiveurl = str(node.get("url").value)
-                    if node.has("date"):
-                        citation.archivedate = str(node.get("date").value)
+                    if citation.archiveurl and node.has("date"):
+                        parsed_date = dateparser.parse(
+                            str(node.get("date").value).strip(),
+                            settings={
+                                "STRICT_PARSING": True,
+                                "PARSERS": ["absolute-time"],
+                            },
+                        )
+                        if parsed_date is not None:
+                            citation.archivedate = parsed_date.date()
                     if node.has("title"):
                         archive_title = str(node.get("title").value)
                 else:
