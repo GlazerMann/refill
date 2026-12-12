@@ -175,7 +175,13 @@ class FillRef(Transform):
                 "successful": False,
                 "error": err,
             }
-        elif "url" in citation and "title" in citation:
+        elif "title" in citation and (
+            "url" in citation
+            or (
+                self.formatter.template_name(citation) in {"Cite journal", "Cite book"}
+                and citation.isLocatable()
+            )
+        ):
             if self._ctx.getPreference("addAccessDates", False):
                 citation.accessdate = date.today()
 
