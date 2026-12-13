@@ -1,3 +1,4 @@
+import re
 import time
 import traceback
 from concurrent.futures import TimeoutError as FuturesTimeoutError
@@ -7,7 +8,7 @@ from datetime import date
 from ..dataparsers import DefaultChain
 from ..dataparsers.enrichment import enrich_reference
 from ..formatters import CiteTemplate
-from ..utils import NoTitleError, Parser
+from ..utils import NoTitleError, Parser, Utils
 from ..utils.archivepolicy import (
     DeprecatedArchiveError,
     reference_has_deprecated_archive,
@@ -122,17 +123,35 @@ class FillRef(Transform):
         ):
             return
 
-        titled_citations = {
-            id(template)
-            for template in wikicode.ifilter_templates()
-            if self._has_citation_title(template)
-        }
+        resolved_links = set()
+        for template in wikicode.ifilter_templates():
+            if not self._has_citation_title(template):
+                continue
+            # Only direct URL values in recognized locator parameters qualify.
+            # Do not exempt nested templates or arbitrary parameters.
+            locators = set()
+            for param in template.params:
+                name = str(param.name).strip().lower().replace("_", "-")
+                if name in {
+                    "url",
+                    "archive-url",
+                    "archiveurl",
+                    "chapter-url",
+                    "chapterurl",
+                }:
+                    locator = name.replace("-", "")
+                    if locator in locators:
+                        # Duplicate parameters may mask an unresolved URL.
+                        return
+                    locators.add(locator)
+                    value = param.value
+                    links = value.filter_external_links(recursive=False)
+                    if len(links) == 1 and str(value).strip() == str(links[0]):
+                        resolved_links.add(id(links[0]))
         for link in wikicode.ifilter_external_links():
             if link.title and link.title.strip_code().strip():
                 continue
-            if not any(
-                id(node) in titled_citations for node in wikicode.get_ancestors(link)
-            ):
+            if id(link) not in resolved_links:
                 return
 
         for tag in wikicode.ifilter_tags():
@@ -149,8 +168,23 @@ class FillRef(Transform):
 
     @staticmethod
     def _is_citation_template(template):
-        name = str(template.name).strip().lower().replace("_", " ")
-        return name == "citation" or name.startswith("cite ")
+        name = " ".join(str(template.name).strip().lower().replace("_", " ").split())
+        name = name.removeprefix("template:").strip()
+        return name in {
+            "citation",
+            "cite web",
+            "cite news",
+            "cite journal",
+            "cite book",
+            "cite magazine",
+            "cite report",
+            "cite thesis",
+            "cite conference",
+            "cite encyclopedia",
+            "cite press release",
+            "cite arxiv",
+            "cite document",
+        }
 
     @classmethod
     def _has_citation_title(cls, template):
@@ -162,6 +196,30 @@ class FillRef(Transform):
 
     @classmethod
     def _has_unresolved_locator(cls, contents):
+        from mwparserfromhell.nodes import Comment, Template
+
+        # Only identifier-shaped plain text, not identifiers in ordinary prose.
+        nodes = [
+            node
+            for node in contents.nodes
+            if not isinstance(node, Comment) and str(node).strip()
+        ]
+        if nodes and all(
+            isinstance(node, Template)
+            and str(node.name).strip().lower().removeprefix("template:").strip()
+            in {"doi", "pmid", "pmc", "arxiv"}
+            for node in nodes
+        ):
+            return True
+        plain = Utils.unmarkWikicode(" ".join(map(str, nodes))).strip()
+        if re.fullmatch(
+            r"(?:doi\s*:?\s*10\.\d+/\S+|10\.\d+/\S+|"
+            r"pmid\s*:?\s*\d+|pmc\s*:?\s*\d+|"
+            r"arxiv\s*:?\s*[^\s]+)",
+            plain,
+            re.IGNORECASE,
+        ):
+            return True
         for template in contents.ifilter_templates():
             if cls._has_citation_title(template):
                 continue

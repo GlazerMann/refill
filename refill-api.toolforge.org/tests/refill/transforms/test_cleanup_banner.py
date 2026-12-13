@@ -70,3 +70,29 @@ class TestCleanupBanner(ContextTestCase):
         with patch.object(FillExternal, "_fulfill", return_value="Title"):
             self.context.applyTransforms("{{Linkrot}}https://example.org/a")
         self.assertEqual(str(self.context.wikicode), "[https://example.org/a Title]")
+
+    def test_standalone_identifiers_and_ambiguous_urls_keep_banner(self):
+        for ref in (
+            "PMID: 12345<!-- source -->",
+            "{{DOI|10.1234/example}}",
+            "{{PMID|12345}}",
+            "{{PMC|12345}}<!-- source -->",
+            "{{arXiv|2401.12345}}",
+            "{{Cite web|title=A|url=https://example.org/a|url=https://example.org/b}}",
+            "{{Cite web|title=A|archiveurl=https://example.org/a|archive-url=https://example.org/b}}",
+        ):
+            with self.subTest(ref=ref):
+                text = (
+                    "{{Linkrot}}<ref>"
+                    + ref
+                    + "</ref><ref>[https://example.org/b B]</ref>"
+                )
+                with patch("refill.transforms.fillref.DefaultChain", []):
+                    self.assertIn(
+                        "{{Linkrot}}", self.apply(FillRef(self.context), text)
+                    )
+
+    def test_identifier_in_prose_does_not_keep_banner(self):
+        text = "{{Linkrot}}<ref>Article title. {{PMID|12345}}</ref><ref>[https://example.org/b B]</ref>"
+        with patch("refill.transforms.fillref.DefaultChain", []):
+            self.assertNotIn("{{Linkrot}}", self.apply(FillRef(self.context), text))
