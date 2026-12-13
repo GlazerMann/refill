@@ -56,7 +56,19 @@ class Parser:
                         return False
                     try:
                         for param, field in zip(node.params, fields):
-                            citation[field] = str(param.value)
+                            value = str(param.value)
+                            if field == "accessdate":
+                                parsed = dateparser.parse(
+                                    value.strip(),
+                                    settings={
+                                        "STRICT_PARSING": True,
+                                        "PARSERS": ["absolute-time"],
+                                    },
+                                )
+                                if parsed is None:
+                                    return False
+                                value = parsed.date()
+                            citation[field] = value
                     except ValueError:
                         # Leave citations with invalid explicit values untouched.
                         return False
