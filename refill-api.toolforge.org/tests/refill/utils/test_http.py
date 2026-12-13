@@ -236,3 +236,22 @@ class TestCitationHTTP(unittest.TestCase):
             with self.assertRaisesRegex(CitationHTTPError, "time limit"):
                 self.client.get("https://example.org/metadata")
         send.assert_not_called()
+
+    def test_thread_constructor_failure_does_not_leak_permit(self):
+        from refill.utils.http import MAX_METADATA_READERS
+
+        client = self.client
+        with patch(
+            "refill.utils.http.Thread", side_effect=RuntimeError("thread failure")
+        ):
+            with self.assertRaises(RuntimeError):
+                client.get("https://example.org")
+        acquired = 0
+        try:
+            for _ in range(MAX_METADATA_READERS):
+                self.assertTrue(client._metadata_readers.acquire(blocking=False))
+                acquired += 1
+            self.assertFalse(client._metadata_readers.acquire(blocking=False))
+        finally:
+            for _ in range(acquired):
+                client._metadata_readers.release()
