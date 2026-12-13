@@ -76,7 +76,13 @@ class CiteTemplate(Formatter):
         # fields here, not the Citation model or its opaque locators.
         for param in template.params:
             name = str(param.name).strip()
-            if name in {"title", "chapter", "publisher", "journal"} or re.fullmatch(
+            if name in {
+                "title",
+                "chapter",
+                "publisher",
+                "journal",
+                "website",
+            } or re.fullmatch(
                 r"(?:author|editor|first|last|editor-first|editor-last)[0-9]*", name
             ):
                 original = str(param.value)
