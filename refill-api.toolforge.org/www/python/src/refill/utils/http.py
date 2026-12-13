@@ -139,10 +139,10 @@ class CitationHTTP:
             finally:
                 self._metadata_readers.release()
 
-        reader = Thread(target=read_metadata, daemon=True, name="citation-metadata")
         try:
+            reader = Thread(target=read_metadata, daemon=True, name="citation-metadata")
             reader.start()
-        except RuntimeError:
+        except Exception:
             self._metadata_readers.release()
             raise
         # A caller timeout does not cancel blocked DNS or socket work; keep the reader slot until the worker exits.
