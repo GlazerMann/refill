@@ -194,7 +194,6 @@ function createBackendApiSuite( backendUrl ) {
 					month: 'long',
 					day: 'numeric'
 				} );
-				// A reserved .invalid hostname gives the error case a stable input.
 				const unavailableReference = '<ref>https://example.invalid/nope</ref>';
 				const wikicode = [
 					'Test 1.',
@@ -215,9 +214,9 @@ function createBackendApiSuite( backendUrl ) {
 					'',
 					unavailableReference,
 					'',
-					'<ref>{{Cite web|url=https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786|title=Nvidia’s board faces new threat from Congress|website=POLITICO}}</ref>',
+					'<ref>{{Cite web|url=https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786|title=Nvidia’s board faces new threat from Congress|website=POLITICO|accessdate=ACCESS_DATE}}</ref>',
 					'',
-					'<ref>{{Cite journal|url=https://pubmed.ncbi.nlm.nih.gov/33400058/|title=Recent Developments on Therapeutic and Diagnostic Approaches for COVID-19|first1=Joydeb|last1=Majumder|first2=Tamara|last2=Minko|date=January 5, 2021|journal=The AAPS journal|volume=23|issue=1|pages=14|via=PubMed|doi=10.1208/s12248-020-00532-2|pmid=33400058|pmc=7784226}}</ref>',
+					'<ref>{{Cite journal|url=https://pubmed.ncbi.nlm.nih.gov/33400058/|title=Recent Developments on Therapeutic and Diagnostic Approaches for COVID-19|first1=Joydeb|last1=Majumder|first2=Tamara|last2=Minko|date=January 5, 2021|journal=The AAPS journal|volume=23|issue=1|pages=14|accessdate=ACCESS_DATE|via=PubMed|doi=10.1208/s12248-020-00532-2|pmid=33400058|pmc=7784226}}</ref>',
 					'',
 					'Test 2.',
 					'',
@@ -243,14 +242,15 @@ function createBackendApiSuite( backendUrl ) {
 				await expect( response.status ).toBe( HTTP_STATUS_OK );
 				await expect( response.data.state ).toBe( 'SUCCESS' );
 				const accessDates = [ ...response.data.info.wikicode.matchAll( /\|accessdate=([^|}]+)/g ) ];
+				await expect( accessDates ).toHaveLength( 2 );
 				for ( const accessDate of accessDates ) {
 					await expect( validAccessDates ).toContain( accessDate[ 1 ] );
 				}
-				// Citoid can vary the PubMed URL and PMC spelling.
-				const normalizedWikicode = response.data.info.wikicode
-					.replace( /\|accessdate=[^|}]+/g, '' )
-					.replace( /(\|url=https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/33400058)(?=[|}])/g, '$1/' )
-					.replace( /\|pmc=PMC7784226(?=[|}])/g, '|pmc=7784226' );
+				const normalizedWikicode = response.data.info.wikicode.replace(
+					/\|pmc=PMC7784226(?=[|}])/g, '|pmc=7784226'
+				).replace(
+					/\|accessdate=[^|}]+/g, '|accessdate=ACCESS_DATE'
+				);
 				await expect( normalizedWikicode ).toBe( expectedWikicode );
 				await expect( response.data.info.changes.length ).toBe( 2 );
 				await expect( response.data.info.errors.length ).toBe( 1 );
