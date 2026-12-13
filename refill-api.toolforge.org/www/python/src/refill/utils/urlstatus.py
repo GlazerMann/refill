@@ -18,6 +18,9 @@ def same_url(first, second):
                 return None
             if url.username is not None or url.password is not None:
                 return None
+            if url.port == 0:
+                # Requests silently drops port zero during preparation.
+                return None
             url = urlsplit(Request("GET", value).prepare().url)
             port = url.port
             if port is None:

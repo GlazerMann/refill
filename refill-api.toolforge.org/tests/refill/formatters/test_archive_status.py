@@ -69,6 +69,7 @@ class TestArchiveStatus(unittest.TestCase):
 
         self.assertTrue(same_url("https://EXAMPLE.org", "https://example.org:443/"))
         self.assertFalse(same_url("https://example.org/a", "https://example.org/a/"))
+        self.assertFalse(same_url("https://example.org:0/a", "https://example.org/a"))
         self.assertTrue(
             same_url(
                 "https://example.org/café?q=café",
