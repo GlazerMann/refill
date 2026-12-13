@@ -162,6 +162,8 @@ class FillRef(Transform):
 
         try:
             citation = enrich_reference(citation, DefaultChain)
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as error:
             err = error
 
