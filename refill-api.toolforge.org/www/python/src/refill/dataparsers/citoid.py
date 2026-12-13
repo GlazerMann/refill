@@ -297,6 +297,8 @@ class Citoid:
                 value = re.sub(r"^\s*PMC", "", value, flags=re.IGNORECASE)
             try:
                 citation[field] = value
+                if field == "title":
+                    citation.raw.pop("html_title", None)
             except ValueError:
                 # A malformed field should not discard other usable metadata.
                 continue

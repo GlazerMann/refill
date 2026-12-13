@@ -64,6 +64,8 @@ class CiteTemplate(Formatter):
         template = Template(self.template_name(citation))
 
         for fragment in CiteTemplate.ORDER:
+            if fragment == "chapter" and self.template_name(citation) != "Cite book":
+                continue
             func = getattr(self, "_fragment_" + fragment, None)
             if func:
                 func(template, citation)
