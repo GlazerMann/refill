@@ -248,8 +248,10 @@ class Citoid:
             value = data.get(remote)
             if value is None or citation.isOriginal(field):
                 continue
-            if field in {"authors", "editors"} and isinstance(value, list):
-                value = [entry for entry in value if self._valid_metadata_text([entry])]
+            if field in {"authors", "editors"}:
+                if not isinstance(value, list):
+                    continue
+                value = [entry for entry in value if self._valid_name(entry)]
                 if not value:
                     continue
             elif not self._valid_metadata_text(value):
@@ -270,6 +272,18 @@ class Citoid:
                 # A malformed field should not discard other usable metadata.
                 continue
         return citation
+
+    @classmethod
+    def _valid_name(cls, name):
+        if isinstance(name, str):
+            return bool(name.strip()) and cls._valid_metadata_text(name)
+        return (
+            isinstance(name, list)
+            and 1 <= len(name) <= 2
+            and all(isinstance(part, str) for part in name)
+            and any(part.strip() for part in name)
+            and cls._valid_metadata_text(name)
+        )
 
     @classmethod
     def _valid_metadata_text(cls, value):
