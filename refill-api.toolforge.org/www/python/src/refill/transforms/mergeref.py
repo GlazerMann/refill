@@ -54,6 +54,17 @@ class MergeRef(Transform):
         groups = defaultdict(list)
         for tag in wikicode.ifilter_tags():
             if str(tag.tag).lower() == "ref":
+                identity = [
+                    str(attr.name).strip().lower()
+                    for attr in tag.attributes
+                    if str(attr.name).strip().lower()
+                    in {"name", "group", "follow", "extends"}
+                ]
+                if len(identity) != len(set(identity)):
+                    # An ambiguous group/name can refer to any candidate definition.
+                    # Do not rewrite the page's reference identities in this case.
+                    self._ctx.reportProgress("SUCCESS", 1, {})
+                    return wikicode
                 groups[self._attribute(tag, "group")].append(tag)
 
         template_uses = defaultdict(set)
