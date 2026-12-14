@@ -33,7 +33,7 @@
 	"previewandsave": "Anteprima / Salva",
 	"report": "Segnala un problema",
 	"report-manual-template-changeid": "Cambia ID",
-	"report-manual-template-intro": "Lo strumento suggerisce un cambiamento difettoso? Includi le seguenti informazioni quando si segnala il problema:",
+	"report-manual-template-intro": "Lo strumento suggerisce un cambiamento difettoso? Includi le seguenti informazioni quando [$1 segnali il problema]:",
 	"report-manual-template-new": "Nuovo testo",
 	"report-manual-template-old": "Vecchio testo",
 	"report-manual-template-taskid": "ID attività",

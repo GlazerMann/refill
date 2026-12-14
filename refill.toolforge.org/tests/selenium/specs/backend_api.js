@@ -194,10 +194,11 @@ function createBackendApiSuite( backendUrl ) {
 					month: 'long',
 					day: 'numeric'
 				} );
+				const unavailableReference = '<ref>https://example.invalid/nope</ref>';
 				const wikicode = [
 					'Test 1.',
 					'',
-					'<ref>https://apnews.com/article/trump-press-secretary-un-mike-waltz-65505a7128b82541f350eb46179e995c</ref>',
+					unavailableReference,
 					'',
 					'<ref>https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786</ref>',
 					'',
@@ -211,7 +212,7 @@ function createBackendApiSuite( backendUrl ) {
 				const expectedWithDates = [
 					'Test 1.',
 					'',
-					'<ref>https://apnews.com/article/trump-press-secretary-un-mike-waltz-65505a7128b82541f350eb46179e995c</ref>',
+					unavailableReference,
 					'',
 					'<ref>{{Cite web|url=https://www.politico.com/news/2026/12/05/nvidias-board-faces-new-threat-from-congress-01194786|title=Nvidia’s board faces new threat from Congress|website=POLITICO|accessdate=ACCESS_DATE}}</ref>',
 					'',
