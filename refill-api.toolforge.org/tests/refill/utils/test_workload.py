@@ -1,18 +1,9 @@
 import unittest
-from unittest.mock import patch
 
 import mwparserfromhell
 from refill.utils.workload import WorkloadLimitError, check_work_items
 
 
-class TestFreezeRegression(unittest.TestCase):
-    def test_named_uses_and_empty_refs_count_toward_limit(self):
-        with patch("refill.utils.workload.MAX_WORK_ITEMS", 2):
-            check_work_items(mwparserfromhell.parse('<ref name="a"/><ref></ref>'))
-            with self.assertRaises(WorkloadLimitError):
-                check_work_items(
-                    mwparserfromhell.parse('<ref name="a"/><ref></ref><ref>A</ref>')
-                )
 class TestCheckWorkItems(unittest.TestCase):
     def test_allows_page_with_more_than_1000_references(self):
         # [[2026 in the United Kingdom]] had 1159 references when the old 1000 cap rejected it.
@@ -31,3 +22,9 @@ class TestCheckWorkItems(unittest.TestCase):
         )
         with self.assertRaisesRegex(WorkloadLimitError, "more than 2000"):
             check_work_items(wikicode)
+
+    def test_named_uses_and_empty_refs_count_toward_limit(self):
+        text = "<ref>A</ref>" * 1998 + '<ref name="a"/><ref></ref>'
+        check_work_items(mwparserfromhell.parse(text))
+        with self.assertRaisesRegex(WorkloadLimitError, "more than 2000"):
+            check_work_items(mwparserfromhell.parse(text + "<ref>B</ref>"))
