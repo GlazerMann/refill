@@ -4,7 +4,7 @@ from itertools import chain, islice
 
 MAX_WIKITEXT_BYTES = 2 * 1024 * 1024
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
-MAX_WORK_ITEMS = 1000
+MAX_WORK_ITEMS = 2000
 
 
 class WorkloadLimitError(ValueError):
@@ -29,4 +29,6 @@ def check_work_items(wikicode):
         sum(1 for _ in islice(chain(references, links), MAX_WORK_ITEMS + 1))
         > MAX_WORK_ITEMS
     ):
-        raise WorkloadLimitError("Page has more than 1000 references and bare links")
+        raise WorkloadLimitError(
+            f"Page has more than {MAX_WORK_ITEMS} references and bare links"
+        )

@@ -1,3 +1,4 @@
+import re
 from urllib.parse import quote_plus
 
 from ..models import Citation
@@ -255,6 +256,10 @@ class Citoid:
                 or value.strip() in (citation.url, data.get("url"))
             ):
                 continue
+            if field == "pmc" and isinstance(value, str):
+                # Citoid sometimes returns the PMCID with its "PMC" prefix and sometimes without it, but {{Cite journal}}'s |pmc= expects the bare number.
+                # https://phabricator.wikimedia.org/T448701
+                value = re.sub(r"^\s*PMC", "", value, flags=re.IGNORECASE)
             try:
                 citation[field] = value
             except ValueError:

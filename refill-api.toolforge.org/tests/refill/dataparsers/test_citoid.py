@@ -88,6 +88,20 @@ class TestCitoid(unittest.TestCase):
         self.assertEqual(citation.date.isoformat(), "2020-01-02")
 
     @patch("refill.dataparsers.citoid.session.get")
+    def test_strips_optional_pmc_prefix(self, get):
+        for value in ("PMC7784226", "pmc7784226", "7784226"):
+            with self.subTest(value=value):
+                get.return_value = Mock(status_code=200)
+                get.return_value.json.return_value = [
+                    {"itemType": "journalArticle", "PMCID": value}
+                ]
+                citation = parsed_citation("https://example.org/article")
+
+                Citoid().apply(citation)
+
+                self.assertEqual(citation.pmc, "7784226")
+
+    @patch("refill.dataparsers.citoid.session.get")
     def test_unsupported_domain_is_not_requested(self, get):
         citation = parsed_citation("https://www.jstor.org/stable/123")
         Citoid().apply(citation)
