@@ -247,8 +247,6 @@ function createBackendApiSuite( backendUrl ) {
 					await expect( validAccessDates ).toContain( accessDate[ 1 ] );
 				}
 				const normalizedWikicode = response.data.info.wikicode.replace(
-					/\|pmc=PMC7784226(?=[|}])/g, '|pmc=7784226'
-				).replace(
 					/\|accessdate=[^|}]+/g, '|accessdate=ACCESS_DATE'
 				);
 				await expect( normalizedWikicode ).toBe( expectedWikicode );
