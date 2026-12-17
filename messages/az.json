@@ -1,6 +1,7 @@
 {
 	"@metadata": {
 		"authors": [
+			"Hüseynzadə",
 			"NMW03",
 			"Nemoralis"
 		]
@@ -14,8 +15,12 @@
 	"preferences-addAccessDates": "İstinadlara istifadə tarixi əlavə et",
 	"preferences-button": "Nizamlamalar",
 	"preferences-dateFormatEn": "Defolt tarix formatı (sadəcə ingiliscə)",
+	"preferences-interface-language-error": "İnterfeys dili kuki faylını yadda saxlamaq mümkün olmadı. Brauzer parametrlərinizi yoxlayın və yenidən cəhd edin.",
+	"preferences-load-error": "Tənzimləmələri yükləmək mümkün olmadı. Standart parametrlər göstərilir.",
 	"preferences-save": "Nizamlamaları yadda saxla",
+	"preferences-save-error": "Tənzimləmələri yadda saxlamaq mümkün olmadı. Yenidən cəhd edin.",
 	"result": "Nəticə",
+	"result-no-difference": "(Fərq yoxdur)",
 	"sandbox-page": "Special:MyPage/Qaralama",
 	"state-BACKEND_ERROR": "Backend xətası",
 	"state-BACKEND_ERROR-description": "Bilinməyən bir xəta yarandı.",
