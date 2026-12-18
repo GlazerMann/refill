@@ -3,9 +3,10 @@
 import re
 from unicodedata import normalize
 
+# Start the email check at @ so long words are scanned only once.
 OPAQUE_TEXT = re.compile(
     r"\[\[|\{\{|<[/!?a-z]|(?:https?|ftp)://|(?<!\S)//[^\s/]|"
-    r"\b(?:doi:|10\.\d{1,9}/)|[^\s@]+@[^\s@]+\.[^\s@]+",
+    r"\b(?:doi:|10\.\d{1,9}/)|(?<=[^\s@])@[^\s@]+\.[^\s@]+",
     re.IGNORECASE,
 )
 
