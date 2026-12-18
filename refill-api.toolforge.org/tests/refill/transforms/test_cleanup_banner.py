@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from refill.transforms import FillExternal, FillRef
+from refill.transforms import FillExternal, FillRef, MergeRef
 
 from ._helpers import ContextTestCase
 
@@ -10,6 +10,8 @@ class TestCleanupBanner(ContextTestCase):
         for reference in (
             "See https://example.org/a",
             "{{Cite web|url=https://example.org/a|title= |language=en}}",
+            "{{Example|url=https://example.org/a}}",
+            "{{Example|source={{Wrapper|https://example.org/a}}}}",
             "{{Cite journal|doi=10.1234/a|language=en}}",
         ):
             with self.subTest(reference=reference):
@@ -17,32 +19,48 @@ class TestCleanupBanner(ContextTestCase):
                 text = f"{banner}<ref>{reference}</ref><ref>[https://example.org/b B]</ref>"
                 with patch("refill.transforms.fillref.DefaultChain", []):
                     result = self.apply(FillRef(self.context), text)
-                self.assertIn("{{ Linkrot }}", result)
+                self.assertIn(banner, result)
+                self.assertIn(f"<ref>{reference}</ref>", result)
                 self.assertIn("{{Cite web|url=https://example.org/b|title=B}}", result)
 
     def test_titled_skipped_reference_allows_banner_removal(self):
-        text = (
-            "{{Linkrot}}<ref>{{Cite_web|url=https://example.org/a|title=A|language=en}}</ref>"
-            "<ref>[https://example.org/b B]</ref>"
-        )
-        with patch("refill.transforms.fillref.DefaultChain", []):
-            result = self.apply(FillRef(self.context), text)
-        self.assertNotIn("{{Linkrot}}", result)
+        for reference in (
+            "{{Cite_web|url=https://example.org/a|title=A|language=en}}",
+            "{{Cite news|url=https://example.org/a|title=A|language=en}}",
+        ):
+            with self.subTest(reference=reference):
+                text = (
+                    "{{ Linkrot }}<ref>"
+                    + reference
+                    + "</ref><ref>[https://example.org/b B]</ref>"
+                )
+                with patch("refill.transforms.fillref.DefaultChain", []):
+                    result = self.apply(FillRef(self.context), text)
+                self.assertNotIn("{{ Linkrot }}", result)
+                self.assertIn(f"<ref>{reference}</ref>", result)
 
     def test_final_external_links_determine_if_banner_is_removed(self):
-        text = "{{Linkrot}}<ref>[https://example.org/a A]</ref> https://example.org/b"
-        for title in ("", "B"):
+        url = "https://example.org/b"
+        text = "{{ Linkrot }}<ref>[https://example.org/a A]</ref> " + url
+        for title, keep_banner in (("B", False), ("", True)):
             with self.subTest(title=title):
+                external = FillExternal(self.context)
                 self.context.transforms = [
+                    MergeRef(self.context),
                     FillRef(self.context),
-                    FillExternal(self.context),
+                    MergeRef(self.context),
+                    external,
                 ]
                 with (
                     patch("refill.transforms.fillref.DefaultChain", []),
-                    patch.object(FillExternal, "_fulfill", return_value=title),
+                    patch.object(external, "_fulfill", return_value=title),
                 ):
                     self.context.applyTransforms(text)
-                self.assertEqual("{{Linkrot}}" in str(self.context.wikicode), not title)
+                result = self.context.getResult()["wikicode"]
+                self.assertEqual("{{ Linkrot }}" in result, keep_banner)
+                self.assertIn("{{Cite web|url=https://example.org/a|title=A}}", result)
+                if title:
+                    self.assertIn(f"[{url} {title}]", result)
 
     def test_banner_stays_without_reference_rewrites(self):
         with patch("refill.transforms.fillref.DefaultChain", []):
