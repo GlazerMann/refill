@@ -63,6 +63,16 @@ class RIS:
                     citation.year = int(year[1])
             elif tag in self.MAPPING:
                 field = self.MAPPING[tag]
+                # An untyped RIS title may describe the chapter, even if
+                # Citoid supplied only the containing book's title.
+                if (
+                    tag in {"TI", "T1"}
+                    and citation.type in {"book", "manuscript"}
+                    and citation.title
+                    and citation.title != citation.raw.get("html_title")
+                    and not is_chapter_record
+                ):
+                    continue
                 if citation.type == "bookSection" or (
                     citation.type in {"book", "manuscript"}
                     and (citation.chapter or is_chapter_record)
@@ -73,7 +83,7 @@ class RIS:
                         if not is_chapter_record:
                             continue
                         field = "chapter"
-                        if citation.chapter:
+                        if citation.chapter or not is_source_title(value):
                             continue
                     elif tag == "T2":
                         # An HTML page title may describe the chapter. A CHAP
