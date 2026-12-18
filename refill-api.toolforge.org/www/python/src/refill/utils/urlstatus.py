@@ -59,7 +59,8 @@ def usable_live_page(soup):
         r"verify (?:that )?you are human|captcha|authentication required|"
         r"(?:sign in|log in|login)(?: required| to .+)?)"
     )
-    return not (
-        re.fullmatch(status, title)
-        or re.fullmatch(message + r"(?:\s+[-|–—:]\s+.*)?", title)
+    # Match complete error messages on either side of site branding.
+    parts = re.split(r"\s+[-|–—:]\s+", title)
+    return not any(
+        re.fullmatch(status, part) or re.fullmatch(message, part) for part in parts
     )
