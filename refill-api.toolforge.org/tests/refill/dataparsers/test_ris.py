@@ -97,6 +97,30 @@ class TestRIS(unittest.TestCase):
                     + "|chapter=Chapter A}}",
                 )
 
+    def test_ambiguous_ris_title_preserves_derived_book_title(self):
+        for kind in ("book", "manuscript"):
+            for tag in ("TI", "T1"):
+                with self.subTest(kind=kind, tag=tag):
+                    citation = Citation(type=kind)
+                    citation.freezeOriginal()
+                    citation.title = "Book B"
+                    citation.raw["ris"] = f"{tag}  - Chapter A\nER  -"
+                    RIS().apply(citation)
+                    self.assertEqual(citation.title, "Book B")
+                    self.assertFalse(citation.chapter)
+
+    def test_chap_record_rejects_error_title_but_keeps_book(self):
+        for tag in ("TI", "T1"):
+            with self.subTest(tag=tag):
+                citation = Citation(type="bookSection")
+                citation.freezeOriginal()
+                citation.raw["ris"] = (
+                    f"TY  - CHAP\n{tag}  - 404 Not Found\nT2  - Book B\nER  -"
+                )
+                RIS().apply(citation)
+                self.assertEqual(citation.title, "Book B")
+                self.assertFalse(citation.chapter)
+
     def test_ris_secondary_title_is_book_title(self):
         citation = Citation(type="bookSection")
         citation.freezeOriginal()
