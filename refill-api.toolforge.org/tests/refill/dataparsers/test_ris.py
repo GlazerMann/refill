@@ -104,7 +104,7 @@ class TestRIS(unittest.TestCase):
                     citation = Citation(type=kind)
                     citation.freezeOriginal()
                     citation.title = "Book B"
-                    citation.raw["ris"] = f"{tag}  - Chapter A\nER  -"
+                    citation.raw["ris"] = tag + "  - Chapter A\nER  -"
                     RIS().apply(citation)
                     self.assertEqual(citation.title, "Book B")
                     self.assertFalse(citation.chapter)
@@ -114,9 +114,8 @@ class TestRIS(unittest.TestCase):
             with self.subTest(tag=tag):
                 citation = Citation(type="bookSection")
                 citation.freezeOriginal()
-                citation.raw["ris"] = (
-                    f"TY  - CHAP\n{tag}  - 404 Not Found\nT2  - Book B\nER  -"
-                )
+                record = "TY  - CHAP\n{}  - 404 Not Found\nT2  - Book B\nER  -"
+                citation.raw["ris"] = record.format(tag)
                 RIS().apply(citation)
                 self.assertEqual(citation.title, "Book B")
                 self.assertFalse(citation.chapter)
