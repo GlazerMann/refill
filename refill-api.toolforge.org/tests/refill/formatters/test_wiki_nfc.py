@@ -41,6 +41,17 @@ class TestWikiNFC(unittest.TestCase):
             self.assertEqual(normalize_display_text(value), value)
         self.assertEqual(normalize_display_text("Cafe\u0301 東京 👩‍🔬"), "Café 東京 👩‍🔬")
 
+    def test_long_words_and_embedded_email_addresses(self):
+        word = "a" * 16000
+        for suffix in ("", "@localhost", " @example.org"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(
+                    normalize_display_text("Cafe\u0301 " + word + suffix),
+                    "Café " + word + suffix,
+                )
+        address = "Contact: Jose\u0301@example.org"
+        self.assertEqual(normalize_display_text(address), address)
+
     def test_ordinary_title_punctuation_does_not_discard_normalization(self):
         self.assertEqual(
             normalize_display_text("Report: Cafe\u0301 / 2026 @ Home"),
