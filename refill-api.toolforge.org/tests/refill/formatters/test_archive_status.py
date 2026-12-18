@@ -52,6 +52,10 @@ class TestArchiveStatus(unittest.TestCase):
         self.citation.raw["url_status_observation"] = (self.url, self.url, 200)
         for html in (
             "<title>404 Page not found</title>",
+            "<title>404 Page Not Found | Example News</title>",
+            "<title>Example News – Page Not Found</title>",
+            "<title>Example News — 404 Not Found</title>",
+            "<title>Access Denied | Example News</title>",
             "<title>Sign in</title>",
             "<title>Page unavailable</title>",
             "<title>Website for sale</title>",
@@ -86,6 +90,7 @@ class TestArchiveStatus(unittest.TestCase):
             "Article on error correction",
             "Authentication protocols in distributed systems",
             "Login security for research portals",
+            "Example News | How to fix a 404 Page Not Found error",
             "404 occurrences of a rare species",
         ):
             with self.subTest(title=title):
