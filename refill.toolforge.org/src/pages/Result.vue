@@ -69,7 +69,7 @@
 				v-if="hasDiff"
 				v-html="diff" />
 			<!-- eslint-enable vue/no-v-html -->
-			<label for="result-wikicode">{{ msg( 'result-wikicode' ) }}</label>
+			<label for="result-wikicode" class="result-wikicode-label">{{ msg( 'result-wikicode' ) }}</label>
 			<v-textarea
 				id="result-wikicode"
 				v-model="wikicode"
@@ -451,6 +451,10 @@ export default {
 		padding-left: 24px;
 		margin-top: 4px;
 	}
+}
+.result-wikicode-label {
+	display: block;
+	margin-top: 0.5em;
 }
 </style>
 
