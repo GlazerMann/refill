@@ -32,7 +32,7 @@
 	"state-PROGRESS": "Verschaffen",
 	"state-PROGRESS-description": "D'Aufgab gëtt verschafft.",
 	"state-REVOKED": "Ofgebrach",
-	"state-REVOKED-description": "D'Aufgab gouf ofgebrach.",
+	"state-REVOKED-description": "D'Aufgab gouf ofgebrach, méiglecherweis well se ze laang gewaart huet fir unzefänken. Schéckt d'Säit nach eng Kéier of, fir eng nei Aufgab unzefänken.",
 	"state-STARTED": "Ugefaangen",
 	"state-SUCCESS": "Succès",
 	"task-error-redirect": "Dës Säit ass eng Viruleedung. Gitt amplaz d'Zilsäit an.",

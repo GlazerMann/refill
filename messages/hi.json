@@ -6,6 +6,7 @@
 			"Prong$31",
 			"Saurmandal",
 			"Sfic",
+			"Shubhangi Shukla",
 			"Smtchahal"
 		]
 	},
@@ -44,10 +45,11 @@
 	"state-FAILURE": "असफलता",
 	"state-PENDING": "लंबित",
 	"state-PENDING-description": "एक उपलब्ध कार्यकर्ता का इंतज़ार किया जा रहा है।",
+	"state-PENDING-too-long-description": "इसमें अपेक्षा से अधिक समय लग रहा है। कार्य अभी भी प्रतीक्षा में हो सकता है, या यह खो गया हो सकता है। आप प्रतीक्षा करना जारी रख सकते हैं या पृष्ठ को पुनः सबमिट कर सकते हैं।",
 	"state-PROGRESS": "प्रोसेस किया जा रहा है",
 	"state-PROGRESS-description": "कार्य को प्रोसेस किया जा रहा है।",
 	"state-REVOKED": "रद्द",
-	"state-REVOKED-description": "कार्य रद्द कर दिया गया है।",
+	"state-REVOKED-description": "कार्य रद्द कर दिया गया था, संभवतः इसलिए क्योंकि इसे शुरू होने में बहुत अधिक समय लगा। नया कार्य शुरू करने के लिए पृष्ठ को पुनः सबमिट करें।",
 	"state-STARTED": "शुरू किया गया",
 	"state-STARTED-description": "कार्य देखा गया है।",
 	"state-SUCCESS": "सफलता",
